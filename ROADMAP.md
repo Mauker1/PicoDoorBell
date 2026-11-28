@@ -47,8 +47,9 @@ steps live in `docs/TESTING.md`. This section is current state only.
 
 | | Version | Firmware | Notes |
 | --- | --- | --- | --- |
-| **Production** | 0.9.0 | `da1b281`, promoted 2026-09-28 (boot #10) | All of Phase 1 plus `C1` and `G1`: the pre-E2 build, a single `main.py`. Running `boot #17` since 2026-10-22. |
-| **Bench** | None yet; 1.0.0-1 next | The E2 tree | Soaked on `cc9d72e` (step 8) for 16 days and still running; the final tree still to run. For the soak it runs from its own USB adapter on its own surge protector strip, not the laptop hub. MAC `28:cd:c1:00:10:ed` |
+| **Production** | 1.0.0-2 (pre-release) | `1acf242`, flashed 2026-11-01 (in service from `boot #22`) | The E2 tree plus `C8`, `A12` and `C9`. On the IoT network since this deploy (`10.0.2.50`, was `10.0.1.69`); display offset +0100 for winter time. External reset leads disconnected from 2026-11-28 (see *November 2026*). |
+| **Bench** | 1.0.0-2 | `1acf242`, flashed 2026-11-01 | Moved near production on 2026-11-03, on its own USB adapter and strip, not production's. IoT network, `10.0.2.54`. MAC `28:cd:c1:00:10:ed` |
+| **Control** | `cc9d72e` (planned) | E2 step 8 tree | A third Pico W beside the bench, same network, nothing on its doorbell pin, its own bot and channel. A firmware control for the bench's watchdog bites (see *November 2026*). |
 
 Production MAC is `d8:3a:dd:af:cc:82`, so the two units are not confusable.
 
@@ -60,6 +61,8 @@ rule is in `docs/TESTING.md` (*Versioning a build*); `C8` is the item.
 | Version | Date | Devices | Commit | Notes |
 | --- | --- | --- | --- | --- |
 | 0.9.0 | 2026-09-28 | Production | `da1b281` | Retroactive label: all of Phase 1 plus `C1` and `G1`, the pre-E2 single `main.py`. Prints no version |
+| 1.0.0-1 | | None | `c0cba7b` | Never flashed: `C9` was ready first, so 1.0.0-2 took its place |
+| 1.0.0-2 | 2026-11-01 | Bench, production | `1acf242` | The E2 tree with `C8`, `A12` and `C9`. On production as a recorded pre-release; both units were flashed the same morning |
 
 ### The reboot dataset
 
@@ -208,16 +211,22 @@ Phase 1b measures how often a load on the next-room outlets resets the Pico. If 
 often, phases 3 and 4 repeat it as a second provocation: on battery, a reset from the next
 room means the leads, and none means the building wiring.
 
-**Paired control, once 1.0.0-1 is flashed.** The bench moves onto production's surge protector
-strip, so both units see every provocation on the same supply. What differs is the board
-(prototype against carrier V1.2) and the external reset leads, which only production has.
-Every trial from phase 1b on records the bench as well: production resetting while the bench
-holds points at the leads or the board; both resetting points at the supply. Phases 2 to 4
-move only production's supply, and the bench stays on the strip throughout. The 1.0.0-1 soak
-(the 12 d 12 h check of `A12`, and the run that closes `E2`) starts only after the trials, so a
-bench reset during them costs nothing; one during the soak is data in its own right. The
-printed plan has trial sheets for phases 1b to 4 and for the check after `G6`.
+**Paired control.** The plan was to move the bench onto production's surge protector strip,
+so both units see every provocation on the same supply. What differs is the board (prototype
+against carrier V1.2) and the external reset leads, which only production has. Production
+resetting while the bench holds points at the leads or the board; both resetting points at the
+supply. Since 2026-11-03 the bench sits near production but on its own adapter and strip, so
+it is a control for pickup through the air, not for the supply. The printed plan has trial
+sheets for phases 1b to 4 and for the check after `G6`.
 Verification after `G6`: back on the strip with the RC fitted, 10 to 20 plug-ins, no resets.
+
+**In-service leads test, from 2026-11-28.** No structured trials ran in November, so the
+phases above are still pending. Instead, production's external reset leads are disconnected
+for about two weeks of normal use, with nothing else changed. At November's rate (8 `run-pin`
+resets in 26 days), two clean weeks would happen by chance about 1 to 2% of the time. Clean
+means the leads are the antenna; resets carrying on mean the supply or the board, with the
+leads cleared. `G6` at the RUN pin covers both; the result says whether the leads also need
+rerouting, shortening or their own filter.
 
 ### The long soak, Oct 2026
 
@@ -227,8 +236,8 @@ the log full, so they compare with each other.
 | | Production `boot #15` | Bench `boot #50` |
 | --- | --- | --- |
 | Firmware | `da1b281` (pre-E2) | `cc9d72e` (E2 step 8) |
-| Run | 2026-09-29 07:53 to about 2026-10-15 17:46: about 16 d 10 h | 2026-10-06 10:10 to the last report, 2026-10-22 10:11: 16 d |
-| Ended by | `boot #16`, `verdict=watchdog` (below) | Still running |
+| Run | 2026-09-29 07:53 to about 2026-10-15 17:46: about 16 d 10 h | 2026-10-06 10:10 to about 2026-10-29 03:01: about 22 d 17 h (other figures to 2026-10-22) |
+| Ended by | `boot #16`, `verdict=watchdog` (below) | `boot #51`, `verdict=watchdog`, at night (see *November 2026*) |
 | Free memory | 146,352 flat; 146,128 from 12 d 12 h, flat after | 146,304 flat from 1 d; 146,080 from 12 d 12 h, flat after |
 | Flash writes | 22 to 54: one per 12 hours | 91 to 122: one per 12 hours |
 | Heartbeat time creep | About 2.4 s a day | About 2.3 s a day |
@@ -281,6 +290,80 @@ wiring and past the strip's protector, which clamps overvoltage spikes while an 
 mostly a dip and fast ringing below its clamp level, or radiated onto the external reset
 leads, less likely at six metres but not excluded. `G6` addresses both.
 
+### November 2026: 1.0.0-2 on both units
+
+From here times are CET (UTC+1), as both Telegram and production's display now show them. The
+full record is in local notes (a timeline extracted from both chats, and the Pi-hole's query
+log for the boards); this is the summary.
+
+**Deploy, 2026-11-01.** The bench took 1.0.0-2 at 11:57 (`boot #52`). Production followed at
+12:00: `boot #18` (power cycle for the deploy), `boot #19` (the usual first boot after a
+flash, `stalled=wifi_join unstable=4`), `boot #20` and `#21` (the `C9` check, both
+`stalled=idle`), and `boot #22`, the first in service. Production joined the IoT network in the
+same deploy, deliberately. The bench was power cycled on Nov 2 and 3 while it moved next to
+production (`boot #52` to `#54`; signal from about -45 to between -50 and -60 dBm); it runs
+from its own adapter and strip.
+
+**Heap.** 1.0.0-2 reads about 144,350 bytes at heartbeat on both units, about 2 KB below both
+the step 8 tree and 0.9.0 (146,300 to 146,450). Flat over 26 days; no leak. Flash wear matches
+the model: two writes per boot and one per 12 hours.
+
+**Resets in service, to 2026-11-27.**
+
+| | Production (since `boot #22`, 26 d) | Bench (since `boot #54`, 24 d) |
+| --- | --- | --- |
+| `run-pin` | 8: `boot #23` (Nov 4 15:29), `#24` (Nov 10 19:24), `#26` (Nov 11 14:16), `#27` (Nov 11 23:26), `#28` (Nov 14 18:58), `#31` (Nov 23 19:13), `#34` (Nov 25 20:03), `#35` (Nov 26 22:10) | None |
+| `watchdog` | 5: `boot #25` (Nov 11 03:34), `#29` (Nov 17 13:06), `#30` (Nov 17 16:03), `#32` (Nov 24 03:49, `stalled=ntp unstable=7`), `#33` (Nov 24 03:55) | 6: `boot #55` (Nov 4 00:10), `#56` (Nov 4 13:51), `#57` (Nov 11 03:35), `#58` (Nov 13 14:02), `#59` (Nov 17 14:56), `#60` (Nov 23 16:05) |
+| Longest run | 6 d | 6 d 12 h |
+
+Every `watchdog` verdict except `boot #32` read `stalled=http_poll`: `C9` named the step every
+time. No unit has yet run past 12 d 12 h on 1.0.0-2, so `A12` is still unverified.
+
+**The `run-pin` resets.** Eight in 26 days, against three in 34 days in service on 0.9.0. No
+structured trials ran; while switching loads on, or removing them from, the strip in normal
+use, only production reset, never the bench (near it, on its own supply, no leads). Most
+resets followed a load being switched on or removed from the strip; a few are unexplained.
+`boot #34` followed a printer power cycle. "Removed" sits uneasily with the September trials,
+where 0 of 3 unplugs reset; it is recall, so it stays an open detail. The in-service leads
+test (under *The reboot dataset, continued*) runs from 2026-11-28.
+
+**The watchdog bites: DNS checked and cleared.** The boards resolve through the primary Pi-hole
+only (the backup holds one query from them, ever). Its long-term log answered every query from
+both boards, almost all from cache in well under a millisecond, the slowest in 0.3 s, with no
+failures and no retries. Each board looks `api.telegram.org` up about every four minutes
+although it polls every minute: lwIP caches the address, so most polls involve no DNS. Against
+that log the bites fall into three groups:
+
+- **Gateway restarts, at night, most likely** (`boot #51` on Oct 29, `#25` and `#57` on Nov 11): a lookup
+  was due and never reached the Pi-hole, so `getaddrinfo` blocked past the watchdog. IoT
+  traffic to the Pi-hole crosses the gateway (every network was moved onto the Pi-holes on
+  Oct 19), and on Oct 29 production, then on the Pi-hole's own subnet, kept resolving while the
+  bench did not. Nov 11 was the gateway update that moved the firewall to zones. Since Nov 16
+  gateway updates run on Sundays at 07:00. Benign: the board recovers in seconds.
+- **Production's own link, Nov 24** (`boot #32`, seven unstable boots, then `#33`): for about
+  three minutes no lookup from production reached the Pi-hole while the bench's, on the same
+  network, still did.
+- **Daytime, after DNS** (production `#29`, `#30`; bench `#55`, `#56`, `#58`, `#59`, `#60`; and
+  production's `boot #16` on 0.9.0): DNS was answered seconds before, or not needed. The stall
+  was in the connect, the TLS handshake or the read. The per-operation timeout lets one request
+  outlast the 8 s watchdog, which `A9` already noted. `A13` is the item.
+
+**Daytime bites by unit and firmware.** Production: 1 in 34 days on 0.9.0, 2 in 26 days on
+1.0.0-2. Bench: none in 26 days on the step 8 tree, 5 in 24 days on 1.0.0-2. The request code
+did not change between the two builds; the bench also changed place on Nov 3, and production's
+extra November bites are the network groups above. So the rise is the bench's, and it is either
+the firmware or the bench's new spot. The control unit settles it: the step 8 tree beside the
+bench, on the same network, with no rings, for about two weeks. At the bench's rate, two clean
+weeks on the control would happen by chance about 5% of the time; bites on it mean the spot,
+none mean the firmware.
+
+**Network changes, for reference:** Oct 19, every network onto the Pi-holes (DNAT redirect on
+IoT, Guest and Cameras; DoT, DoQ and DoH blocked); Oct 23, IoT and Guest blocked from the
+gateway itself; Oct 31 to Nov 1, SSH and port hardening on the servers; Nov 9, audit fixes
+(camera MAC locks, switch ports); Nov 11 to 13, gateway update, firewall moved to zones; Nov
+16, gateway updates weekly (Sundays 07:00) and IPv6 off internally; Nov 21, QUIC reject
+widened to all of Default. None of the November changes touched DNS.
+
 ### Transient sources
 
 Every transient ever logged reads **0 ms**: a sub-millisecond glitch, never a partial pulse,
@@ -308,7 +391,7 @@ switching events); here the optocoupler and the pulse judging already contain it
 | --- | --- | --- |
 | `power` | Supply: brownout or dip | Swap the USB adapter (queue item 9) |
 | `run-pin` | RUN line pulled low | Note what was switched or plugged in, on the strip or nearby outlets; see the RUN-pin test plan |
-| `watchdog` | A real timeout; the loop stalled past 8 s | Check what preceded it |
+| `watchdog` | A real timeout; the loop stalled past 8 s | Read `stalled=`; for `http_poll` or `ntp`, check the Pi-hole log for that board just before (see *November 2026*) |
 | `self-reset` | The firmware chose it; `reason=` says why | Read the reason |
 | `warm-reset` | Soft reboot | Only expected on the bench |
 | `unstable=N` | N attempts since the last stable boot | A loop; investigate |
@@ -506,7 +589,10 @@ Behavior change, so its own commit with tests, alongside A10.
 
 ---
 
-### A12: Uptime counter outgrows a small integer at 12.4 days (P3)
+### 🧪 A12: Uptime counter outgrows a small integer at 12.4 days (P3)
+
+> **Still unverified:** no unit has run past 12 d 12 h on 1.0.0-2. The longest runs since 2026-11-01 are about 6 d 12 h on the bench and 6 d on production, cut short by watchdog bites (`A13`) and, on production, `run-pin` resets.
+
 `uptimeMs` in `main` accumulates milliseconds for the whole uptime. At 2^30 ms (12 d 10 h
 15 m) it passes the largest integer MicroPython stores without allocating and becomes a heap
 integer. Both units showed it as a permanent 224-byte step in free memory at that uptime (see
@@ -517,9 +603,34 @@ Fix (agreed): count uptime in whole seconds, carrying the millisecond remainder 
 so nothing drifts. A small integer then lasts about 34 years. `format_uptime()` and the tests
 that read `uptimeMs` follow.
 
-A fix, so its own commit with tests. Code complete on `dev`; ships in the 1.0.0-1 bench
-build. Host tests prove the arithmetic but cannot see MicroPython's small-integer limit, so
+A fix, so its own commit with tests. On both units since 1.0.0-2 (2026-11-01). Host tests
+prove the arithmetic but cannot see MicroPython's small-integer limit, so
 verification is a bench boot past 12 d 12 h with no step in free memory.
+
+### A13: One request can outlast the watchdog (P1)
+Since 1.0.0-2, `C9` names the step of every watchdog bite, and the Pi-hole's log shows DNS
+answering in time for all the daytime ones (see *November 2026*). What remains is the request
+itself: `urequests` connects, runs the TLS handshake and reads in one call, and
+`REQUEST_TIMEOUT_S` (5 s) bounds each socket operation, not the whole request, so a slow
+handshake or a lost packet and its retransmission can carry one request past the 8 s
+watchdog. `A9` accepted this with the watchdog as backstop; the November rate makes it the
+main reason no unit reaches the 12 d 12 h soak that `A12` and `E2` need. Separately,
+`getaddrinfo` blocks outside any timeout when the DNS server cannot be reached, which is what
+a gateway restart does to the IoT network at night.
+
+Options, to bring as a decision after `A10`:
+
+1. **Lower the per-operation timeout.** One line, but it does not bound the total and makes
+   slow successful requests fail.
+2. **Poll less often.** Fewer requests, fewer chances to stall, slower commands.
+3. **A small HTTP client of our own** (socket plus TLS, the two calls the firmware makes). It
+   can feed the watchdog between steps, enforce a total deadline, and split `C9`'s
+   `http_poll` into `dns`, `connect`, `tls` and `read`. The real fix, and the most work.
+4. **Resolve the address first, under its own phase,** then hand `urequests` the work as now.
+   Cheap, and tells a DNS stall from the rest, but fixes neither.
+
+Wanted before 1.0.0 is promoted. The control unit (see *What is running where*) first says
+whether 1.0.0-2 made the stalls more frequent or the bench's new spot did.
 
 ---
 
@@ -857,7 +968,7 @@ on some installations, the current ceiling is right.
 
 ---
 
-### C8: Firmware version (P1)
+### ✅ C8: Firmware version (P1)
 Builds were told apart by commit hashes and labels like "the E2 tree", which a heartbeat in a
 chat does not carry. A version string in the heartbeat (so `/status` too) and in the startup
 announcement makes every report identify its firmware, reboot records included.
@@ -875,15 +986,16 @@ announcement makes every report identify its firmware, reboot records included.
   device. Promotion is a commit that drops `-BUILD` and changes nothing else, so production
   runs the tree the bench verified.
 - `da1b281` on production is 0.9.0 retroactively. It prints no version, so a heartbeat without
-  a firmware line means 0.9.0. The final E2 tree with this item is 1.0.0-1 on the bench, and
-  1.0.0 when promoted.
+  a firmware line means 0.9.0. The final E2 tree with this item was 1.0.0-1, never flashed;
+  1.0.0-2 (with `C9`) took its place.
 - *Releases*, under *Status*, records every flashed version with its date, devices and commit.
 
-Code complete on `dev` as 1.0.0-1.
+Verified: every heartbeat and startup from both units has carried `Firmware: 1.0.0-2` since
+2026-11-01.
 
 ---
 
-### C9: Watchdog breadcrumb (P1)
+### ✅ C9: Watchdog breadcrumb (P1)
 A watchdog bite takes the RAM log with it, so the one failure the firmware cannot report is
 the stall that caused it: `boot #6` and `boot #16` are both unexplained. Before each blocking
 step (DNS and request, NTP sync, flash write, WiFi join), write a short phase code to a
@@ -891,7 +1003,7 @@ watchdog scratch register, and clear it afterwards. Scratch survives a warm watc
 costs no flash wear, so the next boot can say what it was doing, for example "stalled in:
 getUpdates request".
 
-**Built** (1.0.0-2 on `dev`, not yet flashed):
+**Built** (1.0.0-2):
 
 - **Where:** the high half of scratch 3, beside the unstable count in the low half. Scratch 0
   to 3 were all in use and 4 to 7 belong to the bootrom's reboot handshake; scratch 3 is
@@ -911,9 +1023,9 @@ getUpdates request".
   not say which of them stalled. Resolving the address separately first would split that, as
   a later behavior change, if the breadcrumb ever points there.
 
-Bench check, after the 1.0.0-1 soak: Ctrl-C into the REPL, let the watchdog bite, and the
-next startup should read `stalled=idle` or `stalled=loop`, proving the value survives a real
-bite. Wanted in the build promoted as 1.0.0: production is where the bites happen.
+Verified on production on 2026-11-01: Ctrl-C into the REPL, the watchdog bit, and the next
+startups read `stalled=idle` (`boot #20`, `#21`). Every in-service bite since has named its
+step: `http_poll` ten times, `ntp` once. The limit above now matters; `A13` takes it up.
 
 ---
 
@@ -1028,12 +1140,13 @@ The country code is concrete: `rp2.country('DE')` is hardcoded in `net.py` (note
 
 ### 🧪 E2: Module split (P1, raised)
 
-> **Still unverified:** the final tree on the bench. Steps 1 to 10 took `main.py` from 1720
-> lines to 532, across 13 modules; the wrap-up made the loop a function (`run_pass()`, driven
-> by `run()`) and added a gate check on `global` declarations. Bench results so far are on the
-> step 8 tree (`cc9d72e`), recorded below. To close: run the final tree on the bench for a few
-> days with a reduced check set aimed at the code moved since step 8 (boot with a clock sync,
-> a ring and a glitch, `/status` and `/log`, a short WiFi outage), then mark it done.
+> **Still unverified:** parts of the reduced check set on the final tree. Steps 1 to 10 took
+> `main.py` from 1720 lines to 532, across 13 modules; the wrap-up made the loop a function
+> (`run_pass()`, driven by `run()`) and added a gate check on `global` declarations. The
+> final tree has run on both units as 1.0.0-2 since 2026-11-01: clock sync, rings, transients
+> and `/status` all work on production. Still missing: `/log` and a short WiFi outage. Its heap
+> reads about 2 KB below the step 8 tree (see *November 2026*), so the cost figure below holds
+> for step 8 only.
 
 **Bench results on the step 8 tree (`cc9d72e`, Oct 2026).** The E2 bench plan passed except
 test 5.2, which found A10, a gap that predates the split. The soak that followed (boot #50,
@@ -1344,7 +1457,9 @@ pull-up from RUN to 3V3**, or 1 kΩ (see below).
 > **Now evidence-backed, not precautionary.** Production has reset with `chip=RUN` six times
 > on a switch-on or plug-in on its shared surge-protector strip (`boot #7`, `#8`, `#11` to
 > `#15`), reproducibly at about 1 in 2 per charger plug-in, and never on a switch-off. See
-> *The reboot dataset, continued*. The RUN-pin test plan decides which coupling path it is;
+> *The reboot dataset, continued*. Since then `boot #17` (a load in the next room) and eight
+> more in November on 1.0.0-2, while the bench, with no leads, had none (see *November 2026*).
+> The leads test and the RUN-pin test plan decide which coupling path it is;
 > G6 is the fix for both. **Value choice:** the forum case that matches this one used a
 > **1 kΩ** pull-up, ten times stiffer than 10 kΩ. The costs are small: about 3.3 mA while the
 > reset button is held, and an RC of about 0.1 ms, far shorter than a press. Bodge 10 kΩ first;
@@ -1702,14 +1817,15 @@ before E2 began, and every E2 step then kept the gate green.
 
 ### Phase 3: Correctness
 
-`C8` · `A12` · `C9` · `A10` · `A11` · `A1` · `A2` · `A4` · `E1` · `D2` · `D3` · `B5` · `I1` ·
-`H1` · `C6` · `C10` · `C11`
+✅ `C8` · 🧪 `A12` · ✅ `C9` · `A10` · `A13` · `A11` · `A1` · `A2` · `A4` · `E1` · `D2` · `D3` ·
+`B5` · `I1` · `H1` · `C6` · `C10` · `C11`
 
-`C8` and `A12` go first, in the 1.0.0-1 bench build that also closes `E2`; `C9` should join
-them before 1.0.0 is promoted, since production is where watchdog bites happen. `A10` and
-`A11` come next: both were found on the E2 bench run, both are behavior changes the
-refactor deliberately left alone, and both land cleanly in the new modules (`A10` through the
-`net.on_wait` hook, `A11` split between `net` and `telegram`). `A10` is P0.
+`C8`, `A12` and `C9` shipped together as 1.0.0-2, on both units since 2026-11-01 (production
+as a pre-release); 1.0.0-1 was never flashed. `A10` comes next, then `A13`; 1.0.0 is promoted
+after both, once a soak passes 12 d 12 h. `A10` and `A11` were found on the E2 bench run, both
+are behavior changes the refactor deliberately left alone, and both land cleanly in the new
+modules (`A10` through the `net.on_wait` hook, `A11` split between `net` and `telegram`).
+`A10` is P0. `A13` came from the November bites: they block the soak.
 
 `C1` was originally scoped into this phase but was pulled forward and is now on production
 (see its entry above); it is no longer part of the remaining Phase 3 work.
@@ -1722,8 +1838,8 @@ Suggested order within the phase:
 
 | Group | Items | Why together |
 | --- | --- | --- |
-| Release 1.0.0 | `C8` · `A12` · `C9` | Version in every report, the uptime fix, and a readable watchdog bite |
-| Delivery | `A10` · `A11` | Found on the bench; first behavior changes on the new modules |
+| Release 1.0.0 | `C8` · `A12` · `C9` (1.0.0-2), then `A10` · `A13` | Version in every report, the uptime fix, a readable watchdog bite; no lost rings, no request outlasting the watchdog |
+| Delivery | `A11` | Found on the bench; a behavior change on the new modules |
 | Update handling | `A1` · `A2` · `A4` | One rewrite of the parser and dispatch |
 | Configuration | `E1` · `D2` | Both move values out of source; `D2` decides whether `secrets.py` is renamed |
 | Hygiene | `D3` · `B5` · `I1` · `H1` · `C6` | Small, independent |
@@ -1747,8 +1863,8 @@ candidates to join them; decide when the release is planned.
 `H2` · `H3` · ✅ `H5`
 
 Then, gated on hardware or a proven baseline: `J1` (needs `C4` and `B2` proven in the
-field), `G6` (the reboot data now justifies it; the RUN-pin test plan picks the path, then
-a bodge, then a board revision), `G5` · `G9` · `G2` · `E4` (all future hardware).
+field), `G6` (the reboot data now justifies it; the in-service leads test from 2026-11-28 and the
+RUN-pin test plan pick the path, then a bodge, then a board revision), `G5` · `G9` · `G2` · `E4` (all future hardware).
 
 ### Dependency edges worth respecting
 
