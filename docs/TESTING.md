@@ -231,6 +231,28 @@ verification.
 
 ---
 
+## Copying files to a board
+
+With `mpremote` (`pip3 install mpremote`; close Thonny first, it holds the port). From a
+folder holding only the files to flash:
+
+```
+mpremote connect <port> rm :main.py + reset
+mpremote connect <port> cp *.py : + reset
+```
+
+- **Remove `main.py` first.** Connecting interrupts the running firmware, but its watchdog,
+  once armed, cannot be stopped: about 8 s later it resets the board mid-copy (seen on the
+  control on 2026-12-24, cut off inside `resets.py`). The removal is instant; the board then
+  restarts with nothing to run, and the copy has no time limit. `mpremote devs` lists ports.
+- **Never copy a `secrets.py` from the repo.** It is a placeholder template; a board's real
+  one exists only on the board. Keep it out of the folder you copy from (the control's real
+  one was overwritten this way on 2026-12-24 and had to be rebuilt by hand).
+- The first boot after a flash is a deploy artifact (`warm-reset` or `watchdog`, often
+  `unstable=N`); the first cold boot on the unit's own supply starts the in-service run.
+
+---
+
 ## Promoting to production
 
 1. Back up the current `main.py` on the device under another name.
