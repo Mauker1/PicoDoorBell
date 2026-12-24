@@ -34,6 +34,7 @@ import led
 import applog
 import persist
 import resets
+import httpc
 import net
 import timesync
 import ringqueue
@@ -53,7 +54,7 @@ from secrets import secrets
 # nothing else. Full rule: docs/TESTING.md.
 ####################################################################################
 
-VERSION = '1.0.0-3'
+VERSION = '1.0.0-4'
 
 ####################################################################################
 # Board definition. Single source of truth for pin assignments -- main.py holds no
@@ -253,6 +254,32 @@ def format_uptime(seconds):
         return str(hours) + 'h ' + str(minutes) + 'm'
     return str(minutes) + 'm'
 
+def late_summary():
+    """C12: requests that hit their deadline since boot, by step, and when.
+
+    'Late requests: 0' on a quiet board, so a clean run is visible too.
+    Otherwise the total, the steps with a count, and the last few, newest
+    last, by wall-clock time (date and time, the offset as on the Clock line)
+    or, before the clock first syncs, by age.
+    """
+    total = sum(net.lateCounts)
+    text = 'Late requests: ' + str(total)
+    if not total:
+        return text
+    parts = []
+    for step in range(len(net.lateCounts)):
+        if net.lateCounts[step]:
+            parts.append(httpc.STEP_NAMES[step] + ' ' + str(net.lateCounts[step]))
+    recent = []
+    for epoch, ticks, step in net.lateRecent:
+        if epoch is not None:
+            when = clockmod.format_timestamp(epoch, utcOffset)[5:19]
+        else:
+            when = format_uptime(
+                time.ticks_diff(time.ticks_ms(), ticks) // 1000) + ' ago'
+        recent.append(when + ' ' + httpc.STEP_NAMES[step])
+    return text + ' (' + ', '.join(parts) + '); last ' + ', '.join(recent)
+
 def heartbeat_text():
     """Everything worth knowing about a device nobody is watching.
 
@@ -270,6 +297,7 @@ def heartbeat_text():
         ' (' + resets.reset_verdict(resetInfo) + ')',
         'Free memory: ' + str(gc.mem_free()) + ' bytes',
         'WiFi: ' + net.wifi_rssi() + ', ' + str(net.wifiData),
+        late_summary(),
         'Clock: ' + clock_status(),
         input_summary(),
         'Flash writes: ' + str(persist.state_get('writes', 0)),

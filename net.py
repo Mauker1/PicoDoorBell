@@ -5,8 +5,9 @@
 # its deadline and backoff, and the wedged-stack detection that decides when
 # the link is up but carrying nothing. The request itself runs in httpc (A13).
 #
-# Dependencies: config, applog, wdt, led, httpc, and resets (a leaf) for the
-# reason and phase codes. Nothing above. Two things this module must trigger live above it,
+# Dependencies: config, applog, wdt, led, httpc, clockmod (a leaf, for C12's
+# timestamps), and resets (a leaf) for the reason and phase codes. Nothing
+# above. Two things this module must trigger live above it,
 # so main injects them once at import, the same way it sets applog.utcOffset:
 #
 #   on_give_up(reason, code)  reset deliberately. main's self_reset, which
@@ -30,6 +31,7 @@ import applog
 import wdt
 import led
 import httpc
+import clockmod
 import resets
 
 # Newer builds name this; older ones only take the magic number.
@@ -122,6 +124,24 @@ POLL_PHASES = (resets.PHASE_POLL_DNS, resets.PHASE_POLL_CONNECT,
                resets.PHASE_POLL_TLS, resets.PHASE_POLL_READ)
 SEND_PHASES = (resets.PHASE_SEND_DNS, resets.PHASE_SEND_CONNECT,
                resets.PHASE_SEND_TLS, resets.PHASE_SEND_READ)
+
+# C12: requests that hit the deadline, since boot. On 1.0.0-2 each of these
+# was a watchdog reset that Telegram recorded; now it is a retry, logged only
+# in the rolling RAM log, so the heartbeat carries the count. lateCounts is
+# per httpc step; lateRecent holds (epoch or None, ticks, step) for the last
+# config.LATE_RECENT_MAX, oldest first, so their times can be checked against
+# the network's logs. Both are mutated in place, never rebound.
+lateCounts = [0, 0, 0, 0]
+lateRecent = []
+
+def record_late(step):
+    if step is None:
+        return
+    lateCounts[step] += 1
+    epoch = clockmod.clock_now() if clockmod.clock_is_live() else None
+    lateRecent.append((epoch, time.ticks_ms(), step))
+    if len(lateRecent) > config.LATE_RECENT_MAX:
+        lateRecent.pop(0)
 
 ####################################################################################
 # Wedged-stack detection.
@@ -303,6 +323,8 @@ def do_request(method, url, payload=None):
         # first thing anyone needs, and a full log used to swallow it. A
         # deadline names its step ('deadline at tls').
         note_request_result(REQUEST_RETRY)
+        if e.args and e.args[0] == httpc.ETIMEDOUT:
+            record_late(httpc.failedStep)
         # The backoff is stated because it is otherwise invisible: requests
         # skipped while it runs print nothing at all, so a quiet log looks
         # the same whether nothing was tried or nothing failed.

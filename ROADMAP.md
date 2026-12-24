@@ -65,6 +65,7 @@ rule is in `docs/TESTING.md` (*Versioning a build*); `C8` is the item.
 | Step 8 tree | 2026-11-28 | Control | `cc9d72e` | Prints no version. The firmware control beside the bench |
 | 1.0.0-2 | 2026-11-01 | Bench, production | `1acf242` | The E2 tree with `C8`, `A12` and `C9`. On production as a recorded pre-release; both units were flashed the same morning |
 | 1.0.0-3 | 2026-12-24 | Control | `46c0687` | `A13`: our own HTTPS client, one deadline per request. Fourteen files (adds `httpc.py`). The bench and production stay on 1.0.0-2 for comparison |
+| 1.0.0-4 | | None yet (planned: control) | | `C12`: late requests in the heartbeat. Firmware otherwise as 1.0.0-3 |
 
 ### The reboot dataset
 
@@ -1142,6 +1143,35 @@ one device would name the door per input rather than per device.
 Required before any public release on `main`, together with the setup note that each device
 needs its own bot (now in the README).
 
+### 🧪 C12: Late requests in the heartbeat (P1)
+
+> **Still unverified:** built as 1.0.0-4 and host-tested; not yet on a board.
+
+On 1.0.0-2 a request that ran long was a watchdog reset, and Telegram recorded every one. Since
+`A13` it is a retry, logged only in the RAM log, which rolls over in a couple of hours, so the
+evidence for the very thing `A13` fixes no longer reached Telegram. The heartbeat (and
+`/status`) now carries one more line, after WiFi:
+
+```
+Late requests: 3 (tls 2, read 1); last 12-24 13:05:40 tls, 12-24 18:05:12 read, ...
+```
+
+The total since boot, the count per `httpc` step that has one, and the last
+`LATE_RECENT_MAX` (5) by date and time (or by age before the clock first syncs). A quiet board
+reads `Late requests: 0`, so a clean run is visible too. Counted only for the deadline, not
+for other failures (a refused connection, a failed lookup), which the log and the backoff
+already cover.
+
+Why the times: the homelab session found every stall at the same point of the board's
+once-a-minute poll, and, more weakly, five of 45 resets within about a minute of an hourly
+DSL speed test at hh:05 (see *December 2026*). Times let both be checked against the
+network's logs without changing the network.
+
+`httpc` leaves the step a failed request was in as `failedStep`; `net.do_request` counts it
+when the errno is the deadline's (`lateCounts`, `lateRecent`); `main.late_summary()` formats
+it. RAM only: counts restart at each boot, which is right for a per-boot report. Tests in
+`tests/test_heartbeat.py` (10).
+
 ---
 
 ## D. Security
@@ -1887,7 +1917,7 @@ before E2 began, and every E2 step then kept the gate green.
 
 ### Phase 3: Correctness
 
-✅ `C8` · 🧪 `A12` · ✅ `C9` · 🧪 `A13` · `A10` · `A11` · `A1` · `A2` · `A4` · `E1` · `D2` · `D3` ·
+✅ `C8` · 🧪 `A12` · ✅ `C9` · 🧪 `A13` · 🧪 `C12` · `A10` · `A11` · `A1` · `A2` · `A4` · `E1` · `D2` · `D3` ·
 `B5` · `I1` · `H1` · `C6` · `C10` · `C11`
 
 `C8`, `A12` and `C9` shipped together as 1.0.0-2, on both units since 2026-11-01 (production
@@ -1909,7 +1939,7 @@ Suggested order within the phase:
 
 | Group | Items | Why together |
 | --- | --- | --- |
-| Release 1.0.0 | `C8` · `A12` · `C9` (1.0.0-2), then `A13` (1.0.0-3) · `A10` | Version in every report, the uptime fix, a readable watchdog bite; no lost rings, no request outlasting the watchdog |
+| Release 1.0.0 | `C8` · `A12` · `C9` (1.0.0-2), then `A13` (1.0.0-3) · `C12` (1.0.0-4) · `A10` | Version in every report, the uptime fix, a readable watchdog bite; no lost rings, no request outlasting the watchdog |
 | Delivery | `A11` | Found on the bench; a behavior change on the new modules |
 | Update handling | `A1` · `A2` · `A4` | One rewrite of the parser and dispatch |
 | Configuration | `E1` · `D2` | Both move values out of source; `D2` decides whether `secrets.py` is renamed |

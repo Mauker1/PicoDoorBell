@@ -154,6 +154,64 @@ check('no per-minute console noise',
 check('but it is still in the log for timelines',
       "append_to_log('Checking for new messages')" in src, True)
 
+
+# --- C12. Late requests -------------------------------------------------------
+# On 1.0.0-3 a request that hits its deadline is a retry, not a reset, so it
+# no longer reaches Telegram on its own. The heartbeat counts them by step
+# and lists the last few by time, to check against the network's logs.
+import calendar
+Requests = stubs.Requests
+URL = 'https://api.telegram.org/botTOKEN/getUpdates'
+
+
+def late_request(step):
+    Requests.stall_at = step
+    try:
+        m.net.networkBackoffMs = 0
+        m.net.do_request('GET', URL)
+    finally:
+        Requests.stall_at = None
+
+
+m = fresh()
+lines = m.heartbeat_text().split('\n')
+check('a quiet board reports none, so a clean run shows', 'Late requests: 0' in lines, True)
+check('the line sits after WiFi and before the clock',
+      [l.split(':')[0] for l in lines[5:8]], ['WiFi', 'Late requests', 'Clock'])
+
+late_request('tls')
+check('a deadline is counted under its step', m.net.lateCounts, [0, 0, 1, 0])
+text = m.heartbeat_text()
+check('before the clock syncs it is listed by age',
+      'Late requests: 1 (tls 1); last 0m ago tls' in text, True)
+
+Requests.raise_oserror = True
+m.net.networkBackoffMs = 0
+m.net.do_request('GET', URL)
+Requests.raise_oserror = False
+check('a failure that is not a deadline is not counted', sum(m.net.lateCounts), 1)
+
+unix = calendar.timegm((2026, 12, 24, 7, 5, 12, 0, 0, 0))
+m.clockmod.set_anchor(unix - m.config.EPOCH_2000_OFFSET)
+late_request('read')
+text = m.heartbeat_text()
+# The deadline took 10 s of stub clock, so it was logged at 07:05:22.
+check('once synced, by date and time',
+      'Late requests: 2 (tls 1, read 1); last ' in text and
+      text.split('; last ')[1].split('\n')[0].endswith('12-24 07:05:22 read'), True)
+
+for _ in range(m.config.LATE_RECENT_MAX):
+    late_request('connect')
+check('the count keeps every one', sum(m.net.lateCounts),
+      2 + m.config.LATE_RECENT_MAX)
+check('the list keeps only the last few', len(m.net.lateRecent),
+      m.config.LATE_RECENT_MAX)
+check('newest last', m.net.lateRecent[-1][2], m.net.httpc.STEP_CONNECT)
+m.net.record_late(None)
+check('an unknown step is ignored', sum(m.net.lateCounts),
+      2 + m.config.LATE_RECENT_MAX)
+Requests.reset()
+
 print()
 print('%d/%d passed' % (sum(results), len(results)))
 raise SystemExit(0 if all(results) else 1)

@@ -60,6 +60,10 @@ HTTPS_PORT = 443
 WAIT_SLICE_MS = 50     # longest wait between watchdog feeds
 READ_CHUNK = 512
 
+# The step the last failed request was in, an index into STEP_NAMES, or
+# None. Read by the caller after an OSError (C12 counts late requests).
+failedStep = None
+
 # The last address looked up. One host is all the firmware talks to.
 cachedHost = None
 cachedInfo = None
@@ -251,18 +255,23 @@ def request(method, url, body, deadlineMs, phases, cacheMs, maxBytes):
     phases holds one resets phase code per step (dns, connect, tls, read);
     each step marks its own, and the phase found on entry is restored on the
     way out. Raises OSError for every transport failure, timeouts included
-    (errno ETIMEDOUT, 'deadline at <step>'). The socket is closed on every
-    path, and any failure after the lookup drops the cached address.
+    (errno ETIMEDOUT, 'deadline at <step>'), and leaves the step it failed in
+    as failedStep. The socket is closed on every path, and any failure after
+    the lookup drops the cached address.
     """
+    global failedStep
     host, path = split_url(url)
     deadline = time.ticks_add(time.ticks_ms(), deadlineMs)
     sock = None
+    step = STEP_DNS
     previousPhase = resets.mark_phase(phases[STEP_DNS])
     try:
         info = resolve(host, cacheMs)
         check_deadline(deadline, STEP_DNS)
+        step = STEP_CONNECT
         resets.mark_phase(phases[STEP_CONNECT])
         sock = connect(info, deadline)
+        step = STEP_TLS
         resets.mark_phase(phases[STEP_TLS])
         sock = ssl.wrap_socket(sock, server_hostname=host, do_handshake=False)
         try:
@@ -273,10 +282,12 @@ def request(method, url, body, deadlineMs, phases, cacheMs, maxBytes):
         poller = select.poll()
         poller.register(sock, select.POLLIN | select.POLLOUT)
         send_all(sock, poller, build_request(method, host, path, body), deadline)
+        step = STEP_READ
         resets.mark_phase(phases[STEP_READ])
         poller.modify(sock, select.POLLIN)
         return read_reply(sock, poller, deadline, maxBytes)
     except OSError:
+        failedStep = step
         forget_address()
         raise
     finally:

@@ -64,6 +64,7 @@ DELAY_NOTICE_MS = 10000           # say so if a ring is delivered this late
 REQUEST_DEADLINE_MS = 10000       # A13: the whole request, every step together
 DNS_CACHE_MS = 1800000            # reuse a looked-up address for 30 minutes
 RESPONSE_MAX_BYTES = 16384        # a /log echo is about 4 KB; refuse far larger
+LATE_RECENT_MAX = 5               # C12: late requests the heartbeat lists by time
 NETWORK_DEAD_MS = 300000          # elapsed without success before escalating
 NETWORK_BACKOFF_MS = 5000         # first retry delay, doubling
 NETWORK_BACKOFF_MAX_MS = 60000

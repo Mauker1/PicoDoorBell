@@ -786,8 +786,8 @@ that trade entirely: a soak now measures itself.
 ### Contents
 
 Firmware version, uptime, boot number and reset verdict, free memory, RSSI and IP,
-per-input counters (rings, transients, unpollable), queue depth and drops, and the
-flash write count. Consecutive network failures and an undelivered announcement are
+late requests (C12), per-input counters (rings, transients, unpollable), queue depth
+and drops, and the flash write count. Consecutive network failures and an undelivered announcement are
 included only when non-zero, so an ordinary report stays short.
 
 ### Firmware version
@@ -1311,6 +1311,16 @@ sleeps 5 ms rather than spin.
 Mechanism and policy split as elsewhere: `httpc` takes the deadline, the cache
 lifetime, the size cap and the four phase codes from `do_request`, and imports
 only `wdt` and `resets`, both leaves.
+
+### Late requests are counted (C12)
+
+A request that hits the deadline is no longer a reset, so Telegram no longer records it.
+`httpc` leaves the step a failed request was in as `failedStep`, and `do_request` counts
+deadline failures per step (`net.lateCounts`) and keeps the last `LATE_RECENT_MAX` (5)
+with their wall-clock time (`net.lateRecent`). The heartbeat shows them as one line:
+`Late requests: 3 (tls 2, read 1); last 12-24 13:05:40 tls, ...`, or `Late requests: 0`.
+Other failures are not counted there; the log and the backoff cover them. RAM only, per
+boot.
 
 ### What it cannot bound: the lookup
 
