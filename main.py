@@ -53,7 +53,7 @@ from secrets import secrets
 # nothing else. Full rule: docs/TESTING.md.
 ####################################################################################
 
-VERSION = '1.0.0-2'
+VERSION = '1.0.0-3'
 
 ####################################################################################
 # Board definition. Single source of truth for pin assignments -- main.py holds no

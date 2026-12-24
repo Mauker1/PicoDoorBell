@@ -65,7 +65,9 @@ SCRATCH_SHARED_ADDR = WATCHDOG_SCRATCH0 + SCRATCH_UNSTABLE_IDX * 4
 
 # Index is the code stored in scratch. 0 is what a hardware reset leaves.
 PHASE_NAMES = ('none', 'boot', 'loop', 'idle', 'wifi_join', 'wifi_bounce',
-               'http_send', 'http_poll', 'ntp', 'flash')
+               'http_send', 'http_poll', 'ntp', 'flash',
+               'poll_dns', 'poll_connect', 'poll_tls', 'poll_read',
+               'send_dns', 'send_connect', 'send_tls', 'send_read')
 PHASE_NONE = 0
 PHASE_BOOT = 1
 PHASE_LOOP = 2
@@ -76,6 +78,16 @@ PHASE_HTTP_SEND = 6
 PHASE_HTTP_POLL = 7
 PHASE_NTP = 8
 PHASE_FLASH = 9
+# A13: the steps inside one request, so a bite names the slow one. http_poll
+# and http_send still cover the request around them (encoding, decoding).
+PHASE_POLL_DNS = 10
+PHASE_POLL_CONNECT = 11
+PHASE_POLL_TLS = 12
+PHASE_POLL_READ = 13
+PHASE_SEND_DNS = 14
+PHASE_SEND_CONNECT = 15
+PHASE_SEND_TLS = 16
+PHASE_SEND_READ = 17
 
 # RP2040 VREG_AND_CHIP_RESET.CHIP_RESET. Records what caused the last reset
 # in hardware, independently of what MicroPython reports.

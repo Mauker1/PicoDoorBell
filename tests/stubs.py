@@ -1,8 +1,9 @@
 """Host-side fakes for the hardware modules the firmware imports (F1).
 
 The firmware (main.py and, since the E2 split, net.py and the other modules)
-imports machine, network, rp2, urequests, ubinascii, time, gc, board and
-secrets, none of which exist under CPython. This module provides stand-ins
+imports machine, network, rp2, socket, ssl, select, ubinascii, time, gc,
+board and secrets, none of which exist under CPython (or, for socket, ssl and
+select, not in the non-blocking MicroPython shape httpc relies on). This module provides stand-ins
 faithful enough that the firmware's logic runs on a host, so the suites can
 `import main` (see the __name__ guard at the foot of main.py) instead of
 AST-stripping the loop and exec-ing the source.
@@ -14,7 +15,8 @@ module.
 
 The fakes double as test instruments: `events` records calls in order, `clock`
 drives ticks_ms, Requests / WLAN / WDT expose flags the suites flip to force
-error paths. These were previously embedded in test_boot.py and shared by
+error paths. Requests is the switchboard of a fake Telegram server behind the
+fake socket, ssl and select modules (A13). These were previously embedded in test_boot.py and shared by
 slicing its source; that coupling is what F1 removes.
 """
 import sys
@@ -149,6 +151,7 @@ mem32 = Mem32()
 
 
 class Response:
+    """What the fake server answers: a status and a JSON payload."""
     payload_override = None
 
     def __init__(self, status=200, payload=None):
@@ -161,34 +164,237 @@ class Response:
     def json(self):
         return self._payload
 
-    def close(self):
-        events.append('http_close')
+    def encode(self):
+        """The whole HTTP reply, as the server would send it."""
+        import json as _json
+        body = _json.dumps(self._payload).encode()
+        return (b'HTTP/1.1 %d X\r\nContent-Type: application/json\r\n'
+                b'Content-Length: %d\r\nConnection: close\r\n\r\n'
+                % (self.status_code, len(body))) + body
 
 
 class Requests:
+    """Switchboard for the fake server behind socket, ssl and select (A13).
+
+    The name survives from the urequests stub, so suites that only flip
+    raise_oserror or Response.payload_override need not change. Class
+    attributes, like the other stubs; reset() puts them back.
+
+    raise_oserror  the lookup and the connect fail, as on a dead network
+                   (both, since httpc caches the address)
+    status         HTTP status of the reply
+    raw_reply      bytes to send instead of a Response (malformed replies)
+    stall_at       'connect', 'tls' or 'read': that step never progresses,
+                   and each poll() advances the clock by its timeout, so the
+                   deadline arrives in simulated time
+    block_first    every write and read reports "would block" once first,
+                   alternating None and OSError(EAGAIN), to drive the waits
+    write_limit    most bytes one write() accepts (partial writes)
+    eof_error      end the reply with mbedTLS's end-of-stream error instead
+                   of b''
+    hold_open      after the reply, keep the connection open (reads would
+                   block) instead of closing it
+    observe        callback(step) at each step: 'dns', 'connect', 'tls',
+                   'read' (phase checks)
+    lookups        getaddrinfo calls; sent: request bytes, one per request
+    """
     raise_oserror = False
-    accepts_timeout = True
-    last_timeout = None
+    status = 200
+    raw_reply = None
+    stall_at = None
+    block_first = False
+    write_limit = None
+    eof_error = False
+    hold_open = False
+    observe = None
+    lookups = 0
+    sent = []
+    open_sockets = 0
 
-    def _check(self, kwargs):
-        if 'timeout' in kwargs:
-            if not Requests.accepts_timeout:
-                raise TypeError("unexpected keyword argument 'timeout'")
-            Requests.last_timeout = kwargs['timeout']
+    @staticmethod
+    def reset():
+        Requests.raise_oserror = False
+        Requests.status = 200
+        Requests.raw_reply = None
+        Requests.stall_at = None
+        Requests.block_first = False
+        Requests.write_limit = None
+        Requests.eof_error = False
+        Requests.hold_open = False
+        Requests.observe = None
+        Requests.lookups = 0
+        Requests.sent = []
+        Requests.open_sockets = 0
+        Response.payload_override = None
 
-    def post(self, url, json=None, **kwargs):
-        self._check(kwargs)
-        events.append('http_post')
+    @staticmethod
+    def _see(step):
+        if Requests.observe is not None:
+            Requests.observe(step)
+
+
+EAGAIN_ERROR = OSError(11, 'EAGAIN')
+
+
+def _getaddrinfo(host, port, family=0, socktype=0):
+    Requests.lookups += 1
+    events.append('dns_lookup')
+    Requests._see('dns')
+    if Requests.raise_oserror:
+        raise OSError(-2, 'DNS lookup failed')
+    return [(2, 1, 0, '', ('149.154.167.220', port))]
+
+
+class FakeSocket:
+    """A TCP socket to the fake server. Non-blocking connect, as on lwIP."""
+
+    def __init__(self, family=2, socktype=1, proto=0):
+        self.connecting = False
+        self.connected = False
+        self.closed = False
+        self.method = None
+        self.request = b''
+        self.reply = None
+        self.at = 0
+        self.blockNext = True
+        self.blockCount = 0
+        Requests.open_sockets += 1
+
+    def setblocking(self, flag):
+        self.blocking = flag
+
+    def connect(self, addr):
+        Requests._see('connect')
         if Requests.raise_oserror:
-            raise OSError(-2, 'DNS lookup failed')
-        return Response()
+            raise OSError(113, 'EHOSTUNREACH')
+        self.connecting = True
+        raise OSError(115, 'EINPROGRESS')
 
-    def get(self, url, **kwargs):
-        self._check(kwargs)
-        events.append('http_get')
-        if Requests.raise_oserror:
-            raise OSError(-2, 'DNS lookup failed')
-        return Response()
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        Requests.open_sockets -= 1
+        if self.method is not None:
+            events.append('http_close')
+
+    def _maybe_block(self):
+        if Requests.block_first and self.blockNext:
+            self.blockNext = False
+            self.blockCount += 1
+            if self.blockCount % 2:
+                return 'none'
+            return 'raise'
+        self.blockNext = True
+        return None
+
+    # The TLS side: ssl.wrap_socket hands back this object's wrapper below.
+    def tls_write(self, data):
+        if Requests.stall_at == 'tls':
+            return None
+        block = self._maybe_block()
+        if block == 'none':
+            return None
+        if block == 'raise':
+            raise EAGAIN_ERROR
+        data = bytes(data)
+        if Requests.write_limit:
+            data = data[:Requests.write_limit]
+        if not self.request:
+            Requests._see('tls')
+        self.request += data
+        if self.method is None:
+            self.method = 'POST' if self.request.startswith(b'POST') else 'GET'
+            events.append('http_post' if self.method == 'POST' else 'http_get')
+        return len(data)
+
+    def tls_read(self, n):
+        if Requests.stall_at == 'read':
+            return None
+        block = self._maybe_block()
+        if block == 'none':
+            return None
+        if block == 'raise':
+            raise EAGAIN_ERROR
+        if self.reply is None:
+            Requests._see('read')
+            Requests.sent.append(self.request)
+            if Requests.raw_reply is not None:
+                self.reply = Requests.raw_reply
+            else:
+                self.reply = Response(Requests.status).encode()
+        chunk = self.reply[self.at:self.at + n]
+        self.at += len(chunk)
+        if not chunk and Requests.hold_open:
+            return None
+        if not chunk and Requests.eof_error:
+            raise OSError(-29312, 'MBEDTLS_ERR_SSL_CONN_EOF')
+        return chunk
+
+
+class FakeTls:
+    def __init__(self, sock, server_hostname=None):
+        self.sock = sock
+        self.server_hostname = server_hostname
+
+    def setblocking(self, flag):
+        self.sock.setblocking(flag)
+
+    def write(self, data):
+        return self.sock.tls_write(data)
+
+    def read(self, n):
+        return self.sock.tls_read(n)
+
+    def close(self):
+        self.sock.close()
+
+
+def _wrap_socket(sock, server_hostname=None, do_handshake=True):
+    Requests.wrapped = (server_hostname, do_handshake)
+    return FakeTls(sock, server_hostname)
+
+
+POLLIN = 1
+POLLOUT = 4
+POLLERR = 8
+POLLHUP = 16
+
+
+class FakePoll:
+    """select.poll() over the fake sockets. Stalls advance the clock."""
+
+    def __init__(self):
+        self.entries = {}
+
+    def register(self, obj, mask=POLLIN | POLLOUT):
+        self.entries[id(obj)] = (obj, mask)
+
+    def modify(self, obj, mask):
+        self.entries[id(obj)] = (obj, mask)
+
+    def unregister(self, obj):
+        self.entries.pop(id(obj), None)
+
+    def poll(self, timeout=-1):
+        ready = []
+        for obj, mask in self.entries.values():
+            sock = obj.sock if isinstance(obj, FakeTls) else obj
+            if sock.connecting and not sock.connected:
+                if Requests.stall_at == 'connect':
+                    continue
+                sock.connected = True
+                ready.append((obj, POLLOUT & mask))
+            elif Requests.stall_at in ('tls', 'read'):
+                continue
+            elif (Requests.hold_open and sock.reply is not None and
+                    sock.at >= len(sock.reply)):
+                continue
+            else:
+                ready.append((obj, mask))
+        if not ready and timeout > 0:
+            clock[0] += timeout
+        return ready
 
 
 class ResetCalled(Exception):
@@ -266,7 +472,11 @@ def install():
                                   DEEPSLEEP_RESET=4, SOFT_RESET=5)
     sys.modules['ubinascii'] = _Mod(
         hexlify=lambda b, sep=None: b':'.join(b'%02x' % c for c in b))
-    sys.modules['urequests'] = Requests()
+    sys.modules['socket'] = _Mod(getaddrinfo=_getaddrinfo, socket=FakeSocket,
+                                 SOCK_STREAM=1, AF_INET=2)
+    sys.modules['ssl'] = _Mod(wrap_socket=_wrap_socket)
+    sys.modules['select'] = _Mod(poll=FakePoll, POLLIN=POLLIN, POLLOUT=POLLOUT,
+                                 POLLERR=POLLERR, POLLHUP=POLLHUP)
     sys.modules['ntptime'] = Ntptime()
     sys.modules['board'] = _Mod(doorBellPin=16)
     WLAN.pm_set = None
@@ -318,5 +528,5 @@ def load_firmware():
 # First-party firmware modules that main imports. Dropped before each load so
 # their module-level state starts fresh. Extend as the E2 split adds modules.
 FIRMWARE_MODULES = ('main', 'config', 'wdt', 'clockmod', 'led', 'applog',
-                    'persist', 'resets', 'net', 'timesync', 'ringqueue',
-                    'telegram', 'doorbell')
+                    'persist', 'resets', 'httpc', 'net', 'timesync',
+                    'ringqueue', 'telegram', 'doorbell')

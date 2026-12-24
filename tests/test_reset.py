@@ -346,24 +346,37 @@ check('other verdicts carry no stalled field',
 seen = []
 
 
-class PhaseRequests:
-    def get(self, url, **kwargs):
-        seen.append(phase_now())
-        return stubs.Response()
-
-    def post(self, url, json=None, **kwargs):
-        seen.append(phase_now())
-        return stubs.Response()
-
-
+# A13: inside the request, httpc marks each step with the kind's own code,
+# so a bite says which step stalled. Seen from the fake server as each step
+# begins; the lookup is forgotten first so both requests make one.
+stubs.Requests.observe = lambda step: seen.append(phase_now())
 m.resets.mark_phase(r.PHASE_LOOP)
-m.net.requests = PhaseRequests()
 m.net.networkBackoffMs = 0
+m.net.httpc.forget_address()
 m.net.do_request('GET', 'u')
+m.net.httpc.forget_address()
 m.net.do_request('POST', 'u', {})
-check('a GET runs as http_poll, a POST as http_send',
-      seen, [r.PHASE_HTTP_POLL, r.PHASE_HTTP_SEND])
+stubs.Requests.observe = None
+check('a GET marks poll_ steps, a POST send_ steps',
+      seen, [r.PHASE_POLL_DNS, r.PHASE_POLL_CONNECT, r.PHASE_POLL_TLS,
+             r.PHASE_POLL_READ, r.PHASE_SEND_DNS, r.PHASE_SEND_CONNECT,
+             r.PHASE_SEND_TLS, r.PHASE_SEND_READ])
+check('the step phases are named for the report',
+      [r.phase_name(c) for c in seen[:4]],
+      ['poll_dns', 'poll_connect', 'poll_tls', 'poll_read'])
 check('a request restores the phase it found', phase_now(), r.PHASE_LOOP)
+
+# A bite inside a step reports the step, which is the point of the split.
+mem32[MAGIC_ADDR] = 0x50444231
+mem32[UNSTABLE_ADDR] = (r.PHASE_POLL_TLS << 16) | 1
+mem32[WDT_REASON] = 1
+mem32[CHIP_RESET] = 0
+set_reset_cause(3)
+m = load_and_boot()
+check('a bite mid-handshake reads stalled=poll_tls',
+      'verdict=watchdog stalled=poll_tls' in m.resets.format_reset_info(m.resetInfo), True)
+r = m.resets
+r.mark_phase(r.PHASE_LOOP)              # where the checks below start from
 
 
 class PhaseNtp:

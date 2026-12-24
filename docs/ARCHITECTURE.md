@@ -589,6 +589,14 @@ reports it as `stalled=<phase>`.
 | 7 | `http_poll` | `net.do_request()`, GET (getUpdates) |
 | 8 | `ntp` | `timesync.sync_clock()` |
 | 9 | `flash` | `persist.save_state()` |
+| 10 to 13 | `poll_dns`, `poll_connect`, `poll_tls`, `poll_read` | `httpc.request()`, each step of a GET (A13) |
+| 14 to 17 | `send_dns`, `send_connect`, `send_tls`, `send_read` | `httpc.request()`, each step of a POST (A13) |
+
+Inside a request, `http_poll` and `http_send` now cover only the work around
+`httpc` (encoding the payload, decoding the reply); each step marks its own code,
+chosen by `net` per request kind, so a bite reads `stalled=poll_tls` rather than
+`stalled=http_poll`. `tls` covers the handshake and writing the request together,
+because the deferred handshake completes inside the first write.
 
 `mark_phase()` returns the code it replaced, which is how nested steps unwind: a
 snapshot written to flash while a WiFi join waits goes back to `wifi_join`, not to
@@ -966,7 +974,8 @@ that is visibly progressing gets up to `WIFI_PROGRESS_MAX_MS` (20 seconds). Afte
 reset after roughly five to ten minutes, depending on how far each attempt got.
 
 All of this lives in `net.py` (E2): the radio, the link, `do_request` and its
-backoff, and wedged-stack detection. Two things it must trigger live above it,
+backoff, and wedged-stack detection. The request itself runs in `httpc.py` (A13;
+see *HTTP request layer*). Two things it must trigger live above it,
 so `main` injects them as hooks at import: `net.on_give_up`, which is
 `self_reset()` (it snapshots the ring queue before resetting), and
 `net.on_wait`, which is `ringqueue.maybe_snapshot_queue()`, run on every pass while a
@@ -1245,9 +1254,9 @@ The firmware says so on the way out.
 
 ## HTTP request layer
 
-All network calls go through one function. This is an enforced invariant, not a
-convention: `requests.*` appears nowhere else in the codebase, and the response
-object never escapes `do_request`.
+All network calls go through one function, `net.do_request()`, and it hands the
+request itself to `httpc.request()`. This is an enforced invariant, not a
+convention: nothing else opens a socket, and no response object escapes.
 
 ```python
 outcome, status, body = do_request(method, url, payload=None)
@@ -1261,34 +1270,68 @@ outcome, status, body = do_request(method, url, payload=None)
 | Outcome | Meaning | Caller should |
 | --- | --- | --- |
 | `REQUEST_OK` | 2xx, body decoded | proceed |
-| `REQUEST_RETRY` | Network fault, 5xx, or no response at all | retry with backoff |
+| `REQUEST_RETRY` | Network fault, 5xx, the deadline, or no response at all | retry with backoff |
 | `REQUEST_RATE_LIMIT` | 429 | wait `retry_after(body)` seconds, then retry |
 | `REQUEST_FATAL` | Other 4xx | log and give up; retrying will not help |
 | `REQUEST_SKIPPED` | Never attempted: backoff, or the link is down | wait; this is evidence of nothing |
 
-### The timeout cannot fully prevent a watchdog reset
+### One deadline for the whole request (A13)
 
-`timeout` applies **per socket operation**, not per request. DNS, connect, the
-TLS handshake and the read each get their own budget, so a request can outlast
-the 8 s watchdog even with a timeout set: observed on the bench as a reset
-landing immediately after `HTTP GET failed: ETIMEDOUT`.
+`urequests` did the lookup, the connect, the TLS handshake and the read in one
+blocking call. Its timeout applied **per socket operation**, so each step got
+its own 5 s, and nothing could feed the watchdog until the call returned. One
+slow handshake, or a lost packet and its retransmission, carried a request past
+the 8 s watchdog: from November that was the commonest reset on every unit
+(`stalled=http_poll`).
 
-There is no headroom on the other side: the RP2040 caps the watchdog near 8.3 s,
-and feeding from a timer during a request would defeat the point of having one.
-`getaddrinfo` can also block outside the timeout entirely.
+`httpc.py` runs the same request as separate steps on a **non-blocking** socket:
 
-The timeout stays at **5 s**. Three was tried after a run of `ETIMEDOUT`
-failures, but those were most likely the inter-VLAN hop and WiFi power save
-rather than anything a timeout could fix: both since removed. Tuning against a
-problem that is being eliminated leaves a margin tighter than the hardware needs
-and turns healthy-but-slow requests into retries.
+| Step | What happens | Phase (GET / POST) |
+| --- | --- | --- |
+| `dns` | `getaddrinfo`, unless the address is cached | `poll_dns` / `send_dns` |
+| `connect` | non-blocking connect, then poll for writable | `poll_connect` / `send_connect` |
+| `tls` | wrap with the handshake deferred, then write the request; the handshake completes inside those writes, as MicroPython's own asyncio does it | `poll_tls` / `send_tls` |
+| `read` | read the reply, stopping at `Content-Length` or the close | `poll_read` / `send_read` |
 
-**This reduces the exposure; it does not remove it.**
+Every wait is a `select.poll()` of at most `WAIT_SLICE_MS` (50 ms) followed by a
+watchdog feed, and the whole request shares one deadline,
+`REQUEST_DEADLINE_MS` (10 s). When it passes, the request raises
+`OSError(ETIMEDOUT, 'deadline at <step>')`, which `do_request` turns into
+`REQUEST_RETRY` and logs, so a slow request is a retry, not a reset, and the log
+still says where it stuck.
 
-The response is to make a reset cheap rather than to prevent it: the boot counter
-is in flash, the reset reason is in a scratch register, and a ring queued while
-the network is degraded is written to flash immediately. What a reset still costs
-is the RAM log.
+Because the waits feed the watchdog, the deadline **no longer has to sit under
+it**. It is policy: how long one attempt may take before it counts as a failure.
+Ten seconds is several times a normal round trip (1 to 2 s measured) and bounds
+the worst pass. "Would block" arrives either as `None` from `write()` or
+`read()`, or as `OSError(EAGAIN)`; both are waited out. When the socket is
+writable but the handshake wants to read, poll returns at once, so that wait
+sleeps 5 ms rather than spin.
+
+Mechanism and policy split as elsewhere: `httpc` takes the deadline, the cache
+lifetime, the size cap and the four phase codes from `do_request`, and imports
+only `wdt` and `resets`, both leaves.
+
+### What it cannot bound: the lookup
+
+`getaddrinfo` blocks inside lwIP with no timeout, and when the DNS server cannot
+be reached (a gateway restart, at night) that wait can outlast the watchdog.
+`httpc` keeps the looked-up address for `DNS_CACHE_MS` (30 minutes), so the
+lookup is rare, and feeds the watchdog just before it. Any failure after the
+lookup drops the address, so a stale one costs one failed attempt at most.
+**This reduces the exposure; it does not remove it**, and a bite there reads
+`stalled=poll_dns`.
+
+### What it speaks
+
+HTTPS on port 443, **HTTP/1.0 with `Connection: close`**, as `urequests` did.
+GET, and POST with a JSON body (`Content-Type: application/json`,
+`Content-Length` in bytes). A reply must carry a `Content-Length` or end at the
+close; a chunked reply, which HTTP/1.0 should never get, is refused, and so is
+one over `RESPONSE_MAX_BYTES` (16 KB; a `/log` echo is about 4 KB). mbedTLS's
+end-of-stream errors at the close are read as the end of the reply.
+
+Certificates are **not verified**, the same as with `urequests`; `D4` is the item.
 
 ### A dropped network must not become a reset
 
@@ -1297,36 +1340,31 @@ while a request was in flight, `urequests` blocked with no timeout, and the
 watchdog reset the board: once during a send, losing the ring, and once during
 `getUpdates`.
 
-1. **Pre-flight check.** `do_request` returns `REQUEST_RETRY` without opening a
-   socket if `is_wifi_connected()` is false. Free, and it covers the common case
-   where the network went away before the call.
-2. **Request timeout**, at 5 s, below the 8 s watchdog. A stalled socket becomes
-   an outcome the caller can retry rather than a reset. Passed only if
-   `urequests` accepts the parameter; older builds fall back to an untimed call,
-   noted once in the log.
+1. **Pre-flight check.** `do_request` returns `REQUEST_SKIPPED` without opening
+   a socket if `is_wifi_connected()` is false. Free, and it covers the common
+   case where the network went away before the call.
+2. **The deadline**, with the watchdog fed throughout (above). A network that
+   disappears mid-request now ends the attempt at the deadline.
 
-Neither is complete. A network that disappears mid-handshake, or a `getaddrinfo`
-that blocks, can still exceed the timeout, and **the watchdog remains the final
-backstop**. That is the correct order of defences, but a reset should be the
-last resort, not the routine response to a flaky router.
+The watchdog remains the backstop, now for the lookup and for anything that
+blocks inside one call (a single handshake step's arithmetic takes about a
+second, well inside it).
 
 ### Why this shape
 
-`urequests` **does not raise on 4xx**: it returns a response object carrying
-the error status. Before this layer existed, every API failure was invisible:
-the firmware printed `Doorbell pressed!` and carried on believing it had
-delivered the notification. Status classification is what turns that into an
-observable event.
+`urequests` **did not raise on 4xx**: it returned a response object carrying the
+error status. Before this layer existed, every API failure was invisible: the
+firmware printed `Doorbell pressed!` and carried on believing it had delivered
+the notification. Status classification is what turns that into an observable
+event, and `httpc` keeps the same contract: any status comes back as a status.
 
-The second problem was socket lifetime. `response.close()` sat after the parse
-loop, outside any guard, so any exception while parsing leaked the socket. That
-is the classic MicroPython + `urequests` slow death: works for days, then
-`ENOMEM`. `do_request` closes in a `finally`, unconditionally, and runs
+The second problem was socket lifetime: an exception while parsing leaked the
+socket, the classic MicroPython slow death (works for days, then `ENOMEM`).
+`httpc` closes the socket in a `finally` on every path, and `do_request` runs
 `gc.collect()` after every request.
 
-The body is decoded **while the socket is still open**, then the response is
-released. Telegram answers JSON for errors too, so this is also how error
-details are read.
+The body is decoded after the reply is read in full. Telegram answers JSON for
+errors too, so this is also how error details are read.
 
 ---
 
@@ -1335,7 +1373,7 @@ details are read.
 | File | Purpose |
 | --- | --- |
 | `main.py` | Firmware: boot, the main loop, and the wiring between modules |
-| `config.py`, `wdt.py`, `clockmod.py`, `led.py`, `applog.py`, `persist.py`, `resets.py`, `net.py`, `timesync.py`, `ringqueue.py`, `telegram.py`, `doorbell.py` | Firmware modules split out of `main.py` (E2). All must be on the device; a missing one is an ImportError at boot. |
+| `config.py`, `wdt.py`, `clockmod.py`, `led.py`, `applog.py`, `persist.py`, `resets.py`, `httpc.py`, `net.py`, `timesync.py`, `ringqueue.py`, `telegram.py`, `doorbell.py` | Firmware modules split out of `main.py` (E2), plus `httpc.py` (A13, from 1.0.0-3): fourteen files with `main.py`. All must be on the device; a missing one is an ImportError at boot. |
 | `board.py` | Pin assignments for this board. Copied from `boards/` at install time. |
 | `secrets.py` | Credentials and chat configuration. User-edited, never written by the firmware. |
 | `state.json` | Tier 2 runtime state. Firmware-written, never user-edited. |

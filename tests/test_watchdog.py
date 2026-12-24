@@ -132,24 +132,38 @@ try:
 finally:
     WLAN.connected = True
 
-# A timeout below the watchdog turns a stalled socket into an outcome.
-Requests.last_timeout = None
-m.net.do_request('GET', 'https://example.invalid/x')
-check('requests carry a timeout', Requests.last_timeout, m.config.REQUEST_TIMEOUT_S)
-check('the timeout fires before the watchdog',
-      m.config.REQUEST_TIMEOUT_S * 1000 < m.config.WDT_TIMEOUT_MS, True)
+# A13: a stalled request ends at its deadline as a retry, and the watchdog
+# is fed all the way through it. Before, urequests blocked in one call with a
+# per-operation timeout and nothing fed the watchdog, so a slow handshake
+# reset the board (stalled=http_poll on every unit from November).
+m = fresh()
+feedTimes = []
+realFeed = m.wdt.feed_watchdog
 
-# An older urequests without the parameter must still work.
-Requests.accepts_timeout = False
+
+def timedFeed():
+    feedTimes.append(clock[0])
+    realFeed()
+
+
+m.wdt.feed_watchdog = timedFeed
+Requests.stall_at = 'tls'
 try:
-    m = fresh()
+    clock[0] = 1000
+    m.net.networkBackoffMs = 0
     del events[:]
     outcome, status, body = m.net.do_request('GET', 'https://example.invalid/x')
-    check('falls back when timeout is unsupported', outcome, m.net.REQUEST_OK)
-    check('the request still happened', 'http_get' in events, True)
-    check('and it stops trying', m.net.requestsTimeoutSupported, False)
+    check('a stalled request is a retry, not a reset', outcome, m.net.REQUEST_RETRY)
+    check('it gave up at the deadline',
+          clock[0] - 1000 >= m.config.REQUEST_DEADLINE_MS, True)
+    gaps = [b - a for a, b in zip(feedTimes, feedTimes[1:])]
+    check('no gap between feeds comes near the watchdog',
+          max(gaps) < m.config.WDT_TIMEOUT_MS // 4, True)
+    check('the log names the step that stalled',
+          any('deadline at tls' in line for line in m.applog.logLines), True)
 finally:
-    Requests.accepts_timeout = True
+    Requests.stall_at = None
+    m.wdt.feed_watchdog = realFeed
 
 # --- 4c. Reconnection must not hammer the driver ---------------------------
 # A ten-minute outage previously issued ~200 connect() calls at three-second

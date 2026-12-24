@@ -2,11 +2,11 @@
 # Network layer: the radio, the WiFi link, and HTTP requests (E2).
 #
 # Owns the WLAN interface, connecting and bouncing the link, do_request with
-# its timeout and backoff, and the wedged-stack detection that decides when
-# the link is up but carrying nothing.
+# its deadline and backoff, and the wedged-stack detection that decides when
+# the link is up but carrying nothing. The request itself runs in httpc (A13).
 #
-# Dependencies: config, applog, wdt, led, and resets (a leaf) for the reason
-# codes. Nothing above. Two things this module must trigger live above it,
+# Dependencies: config, applog, wdt, led, httpc, and resets (a leaf) for the
+# reason and phase codes. Nothing above. Two things this module must trigger live above it,
 # so main injects them once at import, the same way it sets applog.utcOffset:
 #
 #   on_give_up(reason, code)  reset deliberately. main's self_reset, which
@@ -24,11 +24,12 @@ import rp2
 import network
 import time
 import gc
-import urequests as requests
+import json
 import config
 import applog
 import wdt
 import led
+import httpc
 import resets
 
 # Newer builds name this; older ones only take the magic number.
@@ -102,28 +103,25 @@ WIFI_STATUS_NAMES = {
     -3: 'auth rejected',
 }
 
-# Applies per socket operation, not per request: DNS, connect, the TLS
-# handshake and the read each get their own budget. A request can therefore
-# outlast the 8 s watchdog even with a timeout set, which is exactly what
-# happened on the bench -- a reset landing immediately after
-# 'HTTP GET failed: ETIMEDOUT'.
+# A13: one deadline for the whole request, config.REQUEST_DEADLINE_MS.
 #
-# Five seconds is a deliberate choice, not a default. Three was tried after a
-# run of ETIMEDOUT failures, but those were most likely the inter-VLAN hop and
-# WiFi power save rather than anything the timeout could fix -- both since
-# removed. Tuning against a problem that is being eliminated only leaves a
-# margin tighter than the hardware needs, and turns healthy-but-slow requests
-# into retries.
+# urequests applied its 5 s timeout to each socket operation, so DNS, connect,
+# the handshake and the read each got their own budget, and nothing fed the
+# watchdog until the call returned: one slow request reset the board, seen
+# as `stalled=http_poll` on every unit from November. httpc runs the steps
+# separately, feeds the watchdog between short waits and gives up at the
+# deadline, so a slow request is now a retry. Because the waits feed the
+# watchdog, the deadline no longer has to sit under it; it is simply how
+# long one attempt may take before it counts as a failure.
 #
-# The exposure is reduced, not removed: getaddrinfo can block outside the
-# timeout entirely, and the RP2040 caps the watchdog near 8.3 s, so there is no
-# headroom to buy on the other side. The answer to that is to make a reset
-# cheap, which the flash boot counter, the scratch reset reason and the
-# immediate queue snapshot already do.
-# config.REQUEST_TIMEOUT_S now lives in config.py.
+# Still unbounded: getaddrinfo blocks inside lwIP. httpc caches the address
+# (config.DNS_CACHE_MS) so the lookup is rare, which is all it can do.
 
-# Flipped off the first time urequests rejects the timeout argument.
-requestsTimeoutSupported = True
+# Phase codes for httpc's steps, one per step, by request kind (C9 split).
+POLL_PHASES = (resets.PHASE_POLL_DNS, resets.PHASE_POLL_CONNECT,
+               resets.PHASE_POLL_TLS, resets.PHASE_POLL_READ)
+SEND_PHASES = (resets.PHASE_SEND_DNS, resets.PHASE_SEND_CONNECT,
+               resets.PHASE_SEND_TLS, resets.PHASE_SEND_READ)
 
 ####################################################################################
 # Wedged-stack detection.
@@ -256,15 +254,14 @@ def bounce_wifi():
     connect_wifi()
 
 def do_request(method, url, payload=None):
-    """Perform an HTTP request and always release the socket.
+    """Perform an HTTPS request under one deadline.
 
     Returns (outcome, status, body), where body is the decoded JSON
     response or None. Never raises for network or HTTP-level failures --
     callers branch on outcome instead.
     """
-    global requestsTimeoutSupported
     # Do not open a socket the network cannot carry. Losing WiFi mid-request
-    # is what hangs urequests, and the check is free.
+    # is what hung urequests, and the check is free.
     if not is_wifi_connected():
         return (REQUEST_SKIPPED, 0, None)
 
@@ -276,45 +273,35 @@ def do_request(method, url, payload=None):
         # happened, and counted against the dead-network deadline twice.
         return (REQUEST_SKIPPED, 0, None)
 
-    response = None
-    # Every POST is sendMessage and every GET is getUpdates (C9).
+    # Every POST is sendMessage and every GET is getUpdates (C9). httpc marks
+    # its own steps inside this and restores it.
+    isSend = method == 'POST'
     previousPhase = resets.mark_phase(
-        resets.PHASE_HTTP_SEND if method == 'POST' else resets.PHASE_HTTP_POLL)
-    # A handshake can run into seconds; the watchdog must not bite mid-request.
+        resets.PHASE_HTTP_SEND if isSend else resets.PHASE_HTTP_POLL)
     wdt.feed_watchdog()
     try:
-        if requestsTimeoutSupported:
-            try:
-                if method == 'POST':
-                    response = requests.post(url, json=payload,
-                                             timeout=config.REQUEST_TIMEOUT_S)
-                else:
-                    response = requests.get(url, timeout=config.REQUEST_TIMEOUT_S)
-            except TypeError:
-                # This urequests build has no timeout parameter. Note it once
-                # and fall through to the untimed call below.
-                requestsTimeoutSupported = False
-                applog.append_to_log('urequests has no timeout support; '
-                              'the watchdog is the only backstop')
-        if response is None and not requestsTimeoutSupported:
-            if method == 'POST':
-                response = requests.post(url, json=payload)
-            else:
-                response = requests.get(url)
-        status = response.status_code
-        # Decode while the socket is still open. Telegram answers JSON
-        # for errors too, so this is also how we read error details.
+        data = None
+        if payload is not None:
+            data = json.dumps(payload).encode()
+        status, raw = httpc.request(method, url, data,
+                                    config.REQUEST_DEADLINE_MS,
+                                    SEND_PHASES if isSend else POLL_PHASES,
+                                    config.DNS_CACHE_MS,
+                                    config.RESPONSE_MAX_BYTES)
+        # Telegram answers JSON for errors too, so this is also how we read
+        # error details.
         try:
-            body = response.json()
-        except (ValueError, OSError):
+            body = json.loads(raw)
+        except ValueError:
             body = None
         outcome = classify_response(status)
         note_request_result(outcome)
         return (outcome, status, body)
     except OSError as e:
-        # DNS failure, refused connection, TLS failure, timeout. Printed,
+        # DNS failure, refused connection, TLS failure, the deadline. Printed,
         # not just logged: when the network misbehaves this errno is the
-        # first thing anyone needs, and a full log used to swallow it.
+        # first thing anyone needs, and a full log used to swallow it. A
+        # deadline names its step ('deadline at tls').
         note_request_result(REQUEST_RETRY)
         # The backoff is stated because it is otherwise invisible: requests
         # skipped while it runs print nothing at all, so a quiet log looks
@@ -323,13 +310,7 @@ def do_request(method, url, payload=None):
                ' (next attempt in ' + str(networkBackoffMs // 1000) + 's)')
         return (REQUEST_RETRY, 0, None)
     finally:
-        if response is not None:
-            try:
-                response.close()
-            except Exception:
-                # Closing must never mask the real outcome.
-                pass
-        # urequests leaks sockets quickly without this on a 264 KB part.
+        # httpc has closed its socket; collect what the request left.
         gc.collect()
         wdt.feed_watchdog()
         resets.mark_phase(previousPhase)

@@ -84,8 +84,9 @@ check('boot survived a failing startup send', m.doorBellInput is not None, True)
 check('LED still configured after send failure', m.led is not None, True)
 check('the announcement is held, not lost',
       m.pendingAnnouncement is not None, True)
+# A failing network fails at the lookup now (A13), so that is the first call.
 check('pin still precedes the first network call',
-      events.index('pin_16') < events.index('http_get'), True)
+      events.index('pin_16') < events.index('dns_lookup'), True)
 
 # --- 3. connect_wifi must not notify --------------------------------------
 del events[:]

@@ -47,9 +47,9 @@ steps live in `docs/TESTING.md`. This section is current state only.
 
 | | Version | Firmware | Notes |
 | --- | --- | --- | --- |
-| **Production** | 1.0.0-2 (pre-release) | `1acf242`, flashed 2026-11-01 (in service from `boot #22`) | The E2 tree plus `C8`, `A12` and `C9`. On the IoT network since this deploy (`10.0.2.50`, was `10.0.1.69`); display offset +0100 for winter time. External reset leads disconnected from 2026-11-28 (see *November 2026*). |
-| **Bench** | 1.0.0-2 | `1acf242`, flashed 2026-11-01 | Moved near production on 2026-11-03, on its own USB adapter and strip, not production's. IoT network, `10.0.2.54`. MAC `28:cd:c1:00:10:ed` |
-| **Control** | `cc9d72e` (planned) | E2 step 8 tree | A third Pico W beside the bench, same network, nothing on its doorbell pin, its own bot and channel. A firmware control for the bench's watchdog bites (see *November 2026*). |
+| **Production** | 1.0.0-2 (pre-release) | `1acf242`, flashed 2026-11-01 (in service from `boot #22`) | The E2 tree plus `C8`, `A12` and `C9`. On the IoT network since this deploy (`10.0.2.50`, was `10.0.1.69`); display offset +0100 for winter time. External reset leads disconnected on 2026-11-30 or 12-01, right after `boot #37` (see *December 2026*). |
+| **Bench** | 1.0.0-2 | `1acf242`, flashed 2026-11-01 | Moved near production on 2026-11-03, on its own USB adapter and strip, not production's. Test SSID (IoT subnet, its own access point), `10.0.2.54`. MAC `28:cd:c1:00:10:ed` |
+| **Control** | Step 8 tree (no version) | `cc9d72e`, flashed 2026-11-28 (in service from `boot #2`) | A third Pico W on the old production carrier (V1.2, GP16) beside the bench, on the bench's WiFi (the Test SSID: same subnet as IoT, different access point and compatibility settings), no doorbell wired, its own bot (`@black_canary_bot`) and channel (Batdoor Canary). A firmware control for the bench's watchdog bites (see *November 2026*); that question is answered (see *December 2026*), so it takes 1.0.0-3 (`A13`) first. MAC `28:cd:c1:10:03:2f` |
 
 Production MAC is `d8:3a:dd:af:cc:82`, so the two units are not confusable.
 
@@ -62,7 +62,9 @@ rule is in `docs/TESTING.md` (*Versioning a build*); `C8` is the item.
 | --- | --- | --- | --- | --- |
 | 0.9.0 | 2026-09-28 | Production | `da1b281` | Retroactive label: all of Phase 1 plus `C1` and `G1`, the pre-E2 single `main.py`. Prints no version |
 | 1.0.0-1 | | None | `c0cba7b` | Never flashed: `C9` was ready first, so 1.0.0-2 took its place |
+| Step 8 tree | 2026-11-28 | Control | `cc9d72e` | Prints no version. The firmware control beside the bench |
 | 1.0.0-2 | 2026-11-01 | Bench, production | `1acf242` | The E2 tree with `C8`, `A12` and `C9`. On production as a recorded pre-release; both units were flashed the same morning |
+| 1.0.0-3 | | None yet (planned: control) | | `A13`: our own HTTPS client, one deadline per request. Fourteen files (adds `httpc.py`). The bench and production stay on 1.0.0-2 for comparison |
 
 ### The reboot dataset
 
@@ -220,13 +222,15 @@ it is a control for pickup through the air, not for the supply. The printed plan
 sheets for phases 1b to 4 and for the check after `G6`.
 Verification after `G6`: back on the strip with the RC fitted, 10 to 20 plug-ins, no resets.
 
-**In-service leads test, from 2026-11-28.** No structured trials ran in November, so the
-phases above are still pending. Instead, production's external reset leads are disconnected
-for about two weeks of normal use, with nothing else changed. At November's rate (8 `run-pin`
+**In-service leads test, from 2026-11-30.** No structured trials ran in November, so the
+phases above are still pending. Instead, production's external reset leads were disconnected
+for normal use, with nothing else changed: planned from 2026-11-28, done on 2026-11-30 or
+12-01, right after `boot #37`. At November's rate (8 `run-pin`
 resets in 26 days), two clean weeks would happen by chance about 1 to 2% of the time. Clean
 means the leads are the antenna; resets carrying on mean the supply or the board, with the
 leads cleared. `G6` at the RUN pin covers both; the result says whether the leads also need
-rerouting, shortening or their own filter.
+rerouting, shortening or their own filter. **Result: clean.** No `run-pin` reset in about 24
+days to 2026-12-24 (see *December 2026*): the leads are the antenna.
 
 ### The long soak, Oct 2026
 
@@ -353,7 +357,7 @@ that log the bites fall into three groups:
 did not change between the two builds; the bench also changed place on Nov 3, and production's
 extra November bites are the network groups above. So the rise is the bench's, and it is either
 the firmware or the bench's new spot. The control unit settles it: the step 8 tree beside the
-bench, on the same network, with no rings, for about two weeks. At the bench's rate, two clean
+bench, on the same SSID and access point, with no rings, for about two weeks. At the bench's rate, two clean
 weeks on the control would happen by chance about 5% of the time; bites on it mean the spot,
 none mean the firmware.
 
@@ -363,6 +367,52 @@ gateway itself; Oct 31 to Nov 1, SSH and port hardening on the servers; Nov 9, a
 (camera MAC locks, switch ports); Nov 11 to 13, gateway update, firewall moved to zones; Nov
 16, gateway updates weekly (Sundays 07:00) and IPv6 off internally; Nov 21, QUIC reject
 widened to all of Default. None of the November changes touched DNS.
+
+### December 2026: the leads result, more bites, the network check
+
+Times CET. Same sources as November (local notes from all three chats), now to 2026-12-24.
+
+**The leads were the antenna.** Production's last `run-pin` reset is `boot #37` (2026-11-30
+14:45), with the external reset leads still connected; Mauricio disconnected them the same day
+or the next. Since then, none in about 24 days, against 9 on 1.0.0-2 in the 29 days before with
+the leads on. At that rate a clean 23 days happens by chance about 0.1% of the time. The bench
+and the control (no leads, own supplies, beside production) have never had one in service.
+The leads stay off. `G6` stays the fix, on a future carrier revision that brings the external
+button back.
+
+**Watchdog bites.**
+
+| | 28 Nov to 12 Dec | 13 to 24 Dec |
+| --- | --- | --- |
+| Production (1.0.0-2) | 12 | 4 |
+| Bench (1.0.0-2) | 6 | 7 |
+| Control (step 8) | 10 | 6 |
+
+Every 1.0.0-2 bite reads `stalled=http_poll`. Heap stayed flat, RSSI -39 to -58 dBm, and no
+ring was lost. Three of the first column are the gateway update on 29 Nov 07:40, which hit all
+three boards in the same minute.
+
+- **Not 1.0.0-2, and not the bench's spot.** The control runs the build the bench ran in
+  October (1 bite in 26 days then), yet bites as often as production. That answers the
+  question the control was flashed for.
+- **The network shows nothing for the rest.** A check of the gateway, WAN, Wi-Fi, IPS, DHCP
+  and Pi-hole logs (Mauricio's homelab session, 2026-12-12) found a cause only for the update.
+  For the other 25: Pi-hole answered every lookup from cache at once, with no Wi-Fi drop or
+  roam, no WAN failover, no IPS hit. Each bite is one poll that ran past 8 s after DNS: in the
+  connect, the TLS handshake or the read. IoT leaves over the DSL line; DNS recursion over the
+  cable line (O2).
+- **When it started.** The rise follows two changes on the IoT path: a gateway update
+  (UniFi Network 11.0.104, 29 Nov) and FRITZ!OS 8.26 pushed by the provider to the DSL router
+  (1 Dec). Probes every 5 s cannot see one TCP flow stall, so neither is confirmed. Two of the
+  later bites sit right on the DSL line's daily reconnect at about 12:03 (control 23 Dec
+  12:02:55, bench 22 Dec 12:05:53); asked of the homelab session.
+- **Dropped: a routing test** that would have sent only the control out over the cable line.
+  That line has been struggling, so the test would change two things at once.
+
+**Decided:** fix it in the firmware first. `A13` (our own HTTPS client) goes ahead of `A10`
+and onto the control first, as 1.0.0-3; the bench and production stay on 1.0.0-2 beside it for
+comparison. Whatever the network does, a slow request then becomes a retry, and every slow
+step is named.
 
 ### Transient sources
 
@@ -391,7 +441,7 @@ switching events); here the optocoupler and the pulse judging already contain it
 | --- | --- | --- |
 | `power` | Supply: brownout or dip | Swap the USB adapter (queue item 9) |
 | `run-pin` | RUN line pulled low | Note what was switched or plugged in, on the strip or nearby outlets; see the RUN-pin test plan |
-| `watchdog` | A real timeout; the loop stalled past 8 s | Read `stalled=`; for `http_poll` or `ntp`, check the Pi-hole log for that board just before (see *November 2026*) |
+| `watchdog` | A real timeout; the loop stalled past 8 s | Read `stalled=`. From 1.0.0-3 a request names its step (`poll_dns`, `send_tls` and so on; see `C9`); for a `dns` step or `ntp`, check the Pi-hole log for that board just before (see *November 2026*) |
 | `self-reset` | The firmware chose it; `reason=` says why | Read the reason |
 | `warm-reset` | Soft reboot | Only expected on the bench |
 | `unstable=N` | N attempts since the last stable boot | A loop; investigate |
@@ -536,6 +586,9 @@ Inconclusive: no "urequests has no timeout support" line appeared. Either the bu
 the parameter, or the pre-flight check caught every case before the timeout path was reached.
 The guard that fired is the one that mattered.
 
+Since 1.0.0-3 the timeout is gone with `urequests`: `A13` replaced it with one deadline for
+the whole request. The pre-flight check stays.
+
 ### A10: Rings pressed during a blocking reconnect are lost (P0)
 Found on the bench (E2 test plan, test 5), and present in the pre-E2 build too. The IRQ
 latches a pulse during a blocking `connect_wifi()`, but only `poll_inputs()` turns the latch
@@ -607,30 +660,45 @@ A fix, so its own commit with tests. On both units since 1.0.0-2 (2026-11-01). H
 prove the arithmetic but cannot see MicroPython's small-integer limit, so
 verification is a bench boot past 12 d 12 h with no step in free memory.
 
-### A13: One request can outlast the watchdog (P1)
+### 🧪 A13: One request can outlast the watchdog (P1)
+
+> **Still unverified:** built as 1.0.0-3 and host-tested, not yet on a board. The host fakes cannot show MicroPython 1.23's own non-blocking TLS behaviour, so the control's first boot (a startup message, `/status`, a poll every minute) is the first real test, then about a week of bites, or none, against the bench beside it.
+
 Since 1.0.0-2, `C9` names the step of every watchdog bite, and the Pi-hole's log shows DNS
-answering in time for all the daytime ones (see *November 2026*). What remains is the request
-itself: `urequests` connects, runs the TLS handshake and reads in one call, and
-`REQUEST_TIMEOUT_S` (5 s) bounds each socket operation, not the whole request, so a slow
-handshake or a lost packet and its retransmission can carry one request past the 8 s
-watchdog. `A9` accepted this with the watchdog as backstop; the November rate makes it the
-main reason no unit reaches the 12 d 12 h soak that `A12` and `E2` need. Separately,
-`getaddrinfo` blocks outside any timeout when the DNS server cannot be reached, which is what
-a gateway restart does to the IoT network at night.
+answering in time for all the daytime ones (see *November 2026*). What remained was the
+request itself: `urequests` connected, ran the TLS handshake and read in one call, and
+`REQUEST_TIMEOUT_S` (5 s) bounded each socket operation, not the whole request, so a slow
+handshake or a lost packet and its retransmission could carry one request past the 8 s
+watchdog. `A9` accepted this with the watchdog as backstop; from late November it was the
+commonest reset on all three units (see *December 2026*) and the main reason none reached
+the 12 d 12 h soak that `A12` and `E2` need. Separately, `getaddrinfo` blocks outside any
+timeout when the DNS server cannot be reached, which is what a gateway restart does to the
+IoT network at night.
 
-Options, to bring as a decision after `A10`:
+Options weighed: lower the per-operation timeout (does not bound the total, and fails slow
+successes); poll less often (fewer stalls, slower commands); resolve first under its own phase
+(tells DNS from the rest, fixes neither); or a small HTTP client of our own. **Decided
+(2026-12-12, built 2026-12-24): our own client**, ahead of `A10`.
 
-1. **Lower the per-operation timeout.** One line, but it does not bound the total and makes
-   slow successful requests fail.
-2. **Poll less often.** Fewer requests, fewer chances to stall, slower commands.
-3. **A small HTTP client of our own** (socket plus TLS, the two calls the firmware makes). It
-   can feed the watchdog between steps, enforce a total deadline, and split `C9`'s
-   `http_poll` into `dns`, `connect`, `tls` and `read`. The real fix, and the most work.
-4. **Resolve the address first, under its own phase,** then hand `urequests` the work as now.
-   Cheap, and tells a DNS stall from the rest, but fixes neither.
+**What it does.** New module `httpc.py` runs the request as four steps on a non-blocking
+socket: `dns`, `connect`, `tls` (the deferred handshake completes inside the request's
+writes) and `read`. Every wait is a short `poll()` followed by a watchdog feed, and the
+request shares one deadline, `REQUEST_DEADLINE_MS` (10 s); past it the request fails with
+`deadline at <step>`, which `do_request` turns into a retry. Since the waits feed the
+watchdog, the deadline is policy rather than a margin under it. `C9`'s `http_poll` and
+`http_send` gain eight step phases (`poll_dns` to `send_read`). The looked-up address is
+cached for 30 minutes and dropped on any failure, so the one step nothing can bound runs
+rarely. HTTP/1.0 with `Connection: close`, as before; certificates still unverified (`D4`).
+Details in `docs/ARCHITECTURE.md`, *HTTP request layer*.
 
-Wanted before 1.0.0 is promoted. The control unit (see *What is running where*) first says
-whether 1.0.0-2 made the stalls more frequent or the bench's new spot did.
+**Tests.** `tests/test_http.py` (46) drives a fake server behind stubbed `socket`, `ssl`
+and `select`: request bytes, reply parsing, a stall at each step ending at the deadline with
+the watchdog fed every slice, phases marked and restored, the socket closed on every path,
+the address cache, and bad replies. The `urequests` timeout and fallback checks went with it.
+
+**Expect on the control:** fewer resets than the bench beside it, `HTTP GET failed: ...
+deadline at <step>` in `/log` where the bench would have reset, and any remaining bite naming
+its step. A bite at `poll_dns` is the known residue.
 
 ---
 
@@ -1020,8 +1088,8 @@ getUpdates request".
 - **Cost:** every value written is a small int and the address is computed once, so marking
   allocates nothing on the device.
 - **Limit:** `urequests` does lookup, connect, TLS and read in one call, so `http_poll` does
-  not say which of them stalled. Resolving the address separately first would split that, as
-  a later behavior change, if the breadcrumb ever points there.
+  not say which of them stalled. `A13` splits it: from 1.0.0-3 each step has its own phase
+  (`poll_dns`, `poll_connect`, `poll_tls`, `poll_read`, and `send_` for a POST).
 
 Verified on production on 2026-11-01: Ctrl-C into the REPL, the watchdog bit, and the next
 startups read `stalled=idle` (`boot #20`, `#21`). Every in-service bite since has named its
@@ -1110,8 +1178,8 @@ photo, sticker and join notification in the group, each one currently an unhandl
 exception plus a WiFi teardown.
 
 ### D4: TLS posture (P3, research)
-`urequests` does not verify certificates, so the bot token is exposed to a MITM on the local
-path. Full verification is awkward within the Pico W RAM budget.
+Neither `urequests` nor `httpc` (its replacement since `A13`) verifies certificates, so the
+bot token is exposed to a MITM on the local path. `httpc` is where verification would go. Full verification is awkward within the Pico W RAM budget.
 
 Minimum deliverable: document the exposure honestly in the README. Investigate whether
 current MicroPython builds make pinning to Telegram's CA feasible. Treat as research, not a
@@ -1459,11 +1527,13 @@ pull-up from RUN to 3V3**, or 1 kΩ (see below).
 > `#15`), reproducibly at about 1 in 2 per charger plug-in, and never on a switch-off. See
 > *The reboot dataset, continued*. Since then `boot #17` (a load in the next room) and eight
 > more in November on 1.0.0-2, while the bench, with no leads, had none (see *November 2026*).
-> The leads test and the RUN-pin test plan decide which coupling path it is;
-> G6 is the fix for both. **Value choice:** the forum case that matches this one used a
-> **1 kΩ** pull-up, ten times stiffer than 10 kΩ. The costs are small: about 3.3 mA while the
-> reset button is held, and an RC of about 0.1 ms, far shorter than a press. Bodge 10 kΩ first;
-> if resets persist, try 1 kΩ before a board revision.
+> The in-service leads test then decided the path: none in about 24 days with the leads off
+> (see *December 2026*). The leads stay off until a carrier revision with G6 brings the
+> external reset button back; the remaining RUN-pin test phases are no longer needed for that.
+> **Value choice:** the forum case that matches this one used a **1 kΩ** pull-up, ten times
+> stiffer than 10 kΩ. The costs are small: about 3.3 mA while the reset button is held, and an
+> RC of about 0.1 ms, far shorter than a press. Bodge 10 kΩ first; if resets persist, try 1 kΩ
+> before a board revision.
 
 The RP2040's internal RUN pull-up is weak (~50 kΩ), leaving a high-impedance node with a
 length of wire attached and little noise immunity.
@@ -1817,15 +1887,16 @@ before E2 began, and every E2 step then kept the gate green.
 
 ### Phase 3: Correctness
 
-✅ `C8` · 🧪 `A12` · ✅ `C9` · `A10` · `A13` · `A11` · `A1` · `A2` · `A4` · `E1` · `D2` · `D3` ·
+✅ `C8` · 🧪 `A12` · ✅ `C9` · 🧪 `A13` · `A10` · `A11` · `A1` · `A2` · `A4` · `E1` · `D2` · `D3` ·
 `B5` · `I1` · `H1` · `C6` · `C10` · `C11`
 
 `C8`, `A12` and `C9` shipped together as 1.0.0-2, on both units since 2026-11-01 (production
-as a pre-release); 1.0.0-1 was never flashed. `A10` comes next, then `A13`; 1.0.0 is promoted
-after both, once a soak passes 12 d 12 h. `A10` and `A11` were found on the E2 bench run, both
+as a pre-release); 1.0.0-1 was never flashed. `A13` came first (1.0.0-3, on the control
+first), then `A10`; 1.0.0 is promoted after both, once a soak passes 12 d 12 h. `A10` and `A11` were found on the E2 bench run, both
 are behavior changes the refactor deliberately left alone, and both land cleanly in the new
 modules (`A10` through the `net.on_wait` hook, `A11` split between `net` and `telegram`).
-`A10` is P0. `A13` came from the November bites: they block the soak.
+`A10` is P0, but `A13` went first: its bites happen every day on every unit and block the
+soak, while `A10` needs a ring during a reconnect.
 
 `C1` was originally scoped into this phase but was pulled forward and is now on production
 (see its entry above); it is no longer part of the remaining Phase 3 work.
@@ -1838,7 +1909,7 @@ Suggested order within the phase:
 
 | Group | Items | Why together |
 | --- | --- | --- |
-| Release 1.0.0 | `C8` · `A12` · `C9` (1.0.0-2), then `A10` · `A13` | Version in every report, the uptime fix, a readable watchdog bite; no lost rings, no request outlasting the watchdog |
+| Release 1.0.0 | `C8` · `A12` · `C9` (1.0.0-2), then `A13` (1.0.0-3) · `A10` | Version in every report, the uptime fix, a readable watchdog bite; no lost rings, no request outlasting the watchdog |
 | Delivery | `A11` | Found on the bench; a behavior change on the new modules |
 | Update handling | `A1` · `A2` · `A4` | One rewrite of the parser and dispatch |
 | Configuration | `E1` · `D2` | Both move values out of source; `D2` decides whether `secrets.py` is renamed |
@@ -1863,8 +1934,8 @@ candidates to join them; decide when the release is planned.
 `H2` · `H3` · ✅ `H5`
 
 Then, gated on hardware or a proven baseline: `J1` (needs `C4` and `B2` proven in the
-field), `G6` (the reboot data now justifies it; the in-service leads test from 2026-11-28 and the
-RUN-pin test plan pick the path, then a bodge, then a board revision), `G5` · `G9` · `G2` · `E4` (all future hardware).
+field), `G6` (the reboot data now justifies it, and the in-service leads test picked the path: the
+leads; fitted on a future carrier revision, which brings the external reset button back), `G5` · `G9` · `G2` · `E4` (all future hardware).
 
 ### Dependency edges worth respecting
 

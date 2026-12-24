@@ -174,6 +174,7 @@ something a short session cannot provide:
 | --- | --- |
 | `A7` | A backlog to discard. Send a command while the board is rebooting, then look for `Discarded N stale update(s)`. |
 | `C3` | Days of heartbeats. One reading is a baseline; a flat trend is the verification. |
+| `A13` | The control's first boot on 1.0.0-3 (startup message, `/status`, `/log`), then about a week beside the bench on 1.0.0-2: fewer resets, `deadline at <step>` lines in `/log` where the bench resets, and any bite naming its step (`stalled=poll_tls` and so on). Free memory at heartbeat against the step 8 tree's 146,300 to 146,450 bytes. |
 
 ## Sign-off before promotion
 
