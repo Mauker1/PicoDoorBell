@@ -49,7 +49,7 @@ steps live in `docs/TESTING.md`. This section is current state only.
 | --- | --- | --- | --- |
 | **Production** | 1.0.0-2 (pre-release) | `1acf242`, flashed 2026-11-01 (in service from `boot #22`) | The E2 tree plus `C8`, `A12` and `C9`. On the IoT network since this deploy (`10.0.2.50`, was `10.0.1.69`); display offset +0100 for winter time. External reset leads disconnected on 2026-11-30 or 12-01, right after `boot #37` (see *December 2026*). |
 | **Bench** | 1.0.0-2 | `1acf242`, flashed 2026-11-01 | Moved near production on 2026-11-03, on its own USB adapter and strip, not production's. Test SSID (IoT subnet, its own access point), `10.0.2.54`. MAC `28:cd:c1:00:10:ed` |
-| **Control** | 1.0.0-3 | `46c0687`, flashed 2026-12-24 (was the step 8 tree `cc9d72e` from 2026-11-28) | A third Pico W on the old production carrier (V1.2, GP16) beside the bench, on the bench's WiFi (the Test SSID: same subnet as IoT, different access point and compatibility settings), no doorbell wired, its own bot (`@black_canary_bot`) and channel (Batdoor Canary). A firmware control for the bench's watchdog bites (see *November 2026*); that question is answered (see *December 2026*), so it took 1.0.0-3 (`A13`) first: flashed 2026-12-24, in service from `boot #20` (08:03 CET, on its own adapter). MAC `28:cd:c1:10:03:2f` |
+| **Control** | 1.0.0-4 | `bd803b1`, flashed 2026-12-24 14:11, in service from `boot #22` (14:12 CET); 1.0.0-3 (`46c0687`) ran 08:03 to 14:05 with no reset; before that the step 8 tree `cc9d72e` from 2026-11-28 | A third Pico W on the old production carrier (V1.2, GP16) beside the bench, on the bench's WiFi (the Test SSID: same subnet as IoT, different access point and compatibility settings), no doorbell wired, its own bot (`@black_canary_bot`) and channel (Batdoor Canary). A firmware control for the bench's watchdog bites (see *November 2026*); that question is answered (see *December 2026*), so it took 1.0.0-3 (`A13`) first and 1.0.0-4 (`C12`) the same day. MAC `28:cd:c1:10:03:2f` |
 
 Production MAC is `d8:3a:dd:af:cc:82`, so the two units are not confusable.
 
@@ -65,7 +65,7 @@ rule is in `docs/TESTING.md` (*Versioning a build*); `C8` is the item.
 | Step 8 tree | 2026-11-28 | Control | `cc9d72e` | Prints no version. The firmware control beside the bench |
 | 1.0.0-2 | 2026-11-01 | Bench, production | `1acf242` | The E2 tree with `C8`, `A12` and `C9`. On production as a recorded pre-release; both units were flashed the same morning |
 | 1.0.0-3 | 2026-12-24 | Control | `46c0687` | `A13`: our own HTTPS client, one deadline per request. Fourteen files (adds `httpc.py`). The bench and production stay on 1.0.0-2 for comparison |
-| 1.0.0-4 | | None yet (planned: control) | | `C12`: late requests in the heartbeat. Firmware otherwise as 1.0.0-3 |
+| 1.0.0-4 | 2026-12-24 | Control | `bd803b1` | `C12`: late requests in the heartbeat. Firmware otherwise as 1.0.0-3 |
 
 ### The reboot dataset
 
@@ -1145,7 +1145,7 @@ needs its own bot (now in the README).
 
 ### 🧪 C12: Late requests in the heartbeat (P1)
 
-> **Still unverified:** built as 1.0.0-4 and host-tested; not yet on a board.
+> **Still unverified:** on the control since 2026-12-24 14:12, where `/status` shows `Late requests: 0`. What is left is a late request actually showing up, with its step and time, during the week beside the bench.
 
 On 1.0.0-2 a request that ran long was a watchdog reset, and Telegram recorded every one. Since
 `A13` it is a retry, logged only in the RAM log, which rolls over in a couple of hours, so the
